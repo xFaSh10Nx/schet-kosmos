@@ -1122,7 +1122,7 @@
     </div>
 
     <div class="opt">
-      <div><div class="lbl">Звук и озвучка</div><div class="dsc">Сигналы и голос Ани. Если выключить — подписи в сценах остаются на экране.</div></div>
+      <div><div class="lbl">Звук и озвучка</div><div class="dsc">Сигналы и голос Ани. Если выключить — подписи в сценах остаются на экране.</div><div class="dsc hidden" id="iosSoundHint">На iPhone и iPad: если звука нет, проверьте переключатель «Бесшумно» сбоку (не должно быть видно оранжевой полоски) и громкость. Звук включается после первого касания экрана.</div></div>
       <label class="switch"><input type="checkbox" id="optSound" checked><b aria-hidden="true"></b></label>
     </div>
 
@@ -4551,6 +4551,38 @@
 
   /* =================== звуки =================== */
   var actx = null;
+  /* ===== iPhone / iPad: разблокировка звука =====
+     Safari на iOS (и Chrome на iOS — у него тот же движок) молчит, пока звук не «разбудили» прямо в нажатии:
+     1) речь — нужен первый speak() внутри касания; 2) Web Audio — resume() и короткий тихий звук внутри касания;
+     3) переключатель «Бесшумно» глушит Web Audio — просим систему считать игру проигрывателем (audioSession = playback),
+        а на старых iOS проигрываем короткий тихий звук через <audio>, который тоже переводит страницу в этот режим. */
+  var IOS = /iP(hone|ad|od)/.test(navigator.userAgent || "") || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  var speechUnlocked = false, mediaUnlocked = false;
+  function silentWav(){
+    var n = 800, h = "RIFF" + le(36 + n, 4) + "WAVEfmt " + le(16, 4) + le(1, 2) + le(1, 2) + le(8000, 4) + le(8000, 4) + le(1, 2) + le(8, 2) + "data" + le(n, 4);
+    var body = ""; for(var i=0;i<n;i++) body += String.fromCharCode(128);
+    function le(v, b){ var s = ""; for(var k=0;k<b;k++){ s += String.fromCharCode(v & 255); v >>>= 8; } return s; }
+    return "data:audio/wav;base64," + btoa(h + body);
+  }
+  function unlockAudio(){
+    try{ if(navigator.audioSession && navigator.audioSession.type !== "playback") navigator.audioSession.type = "playback"; }catch(e){}
+    if(!speechUnlocked && window.speechSynthesis && window.SpeechSynthesisUtterance && !speakerOn){
+      speechUnlocked = true;
+      try{ var u = new SpeechSynthesisUtterance(" "); u.volume = 0; u.lang = "ru-RU"; window.speechSynthesis.speak(u); }catch(e){}
+    }
+    if(!mediaUnlocked && IOS && !(navigator.audioSession)){
+      mediaUnlocked = true;
+      try{ var el = document.createElement("audio"); el.setAttribute("playsinline", ""); el.src = silentWav(); el.volume = 0.01; var pr = el.play(); if(pr && pr.catch) pr.catch(function(){ mediaUnlocked = false; }); }catch(e){ mediaUnlocked = false; }
+    }
+    if(settings.sound){
+      var ctx = audio();
+      if(ctx && !ctx.__unlocked){
+        try{ var b = ctx.createBuffer(1, 1, 22050), s = ctx.createBufferSource(); s.buffer = b; s.connect(ctx.destination); (s.start || s.noteOn).call(s, 0); ctx.__unlocked = true; }catch(e){}
+      }
+    }
+  }
+  ["touchend", "click", "keydown"].forEach(function(ev){ document.addEventListener(ev, unlockAudio, true); });
+
   function audio(){
     if(!settings.sound) return null;
     try{
@@ -4800,6 +4832,7 @@
   });
   $("tbSub").addEventListener("change", function(){ testerSub(this.value); });
   syncTester();
+  if(IOS) $("iosSoundHint").classList.remove("hidden");
   if(TESTER){ progress.intro = true; }
 
   $("optStress").addEventListener("change", function(){ settings.stress = this.checked; saveSettings(); });
