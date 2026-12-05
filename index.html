@@ -4381,9 +4381,32 @@
     if(window.speechSynthesis.addEventListener) window.speechSynthesis.addEventListener("voiceschanged", function(){ loadVoices(); fillVoiceSelect(); });
   }
   var voicePref = readJSON(VOICE_KEY, {});
+  /* Safari (iPhone, iPad, Mac) часто отдаёт один и тот же голос несколько раз — показываем каждый один раз,
+     а одноимённые разные голоса подписываем: улучшенный, обычный, сетевой */
+  function vKey(v){ return v.voiceURI || (v.name + "|" + v.lang); }
+  function vKind(v){
+    var id = (v.voiceURI || "") + " " + (v.name || "");
+    if(/premium/i.test(id)) return "премиум";
+    if(/enhanced|улучш/i.test(id)) return "улучшенный";
+    if(/compact/i.test(id)) return "обычный";
+    if(v.localService === false) return "сетевой";
+    return "";
+  }
   function ruVoices(){
     var ru = VOICES.filter(function(v){ return /^ru/i.test(v.lang || ""); });
-    return ru.length ? ru : VOICES.filter(function(v){ return /ru/i.test(v.lang || ""); });
+    if(!ru.length) ru = VOICES.filter(function(v){ return /ru/i.test(v.lang || ""); });
+    var seen = {}, out = [];
+    ru.forEach(function(v){
+      var k = String(v.name).toLowerCase() + "|" + vKind(v);      /* одинаковое имя и одинаковый вид — это дубль */
+      if(seen[k] || seen["uri:" + vKey(v)]) return;
+      seen[k] = seen["uri:" + vKey(v)] = true;
+      out.push(v);
+    });
+    return out;
+  }
+  function voiceLabel(v, list){
+    var same = list.filter(function(x){ return x.name === v.name; }).length > 1, kind = vKind(v);
+    return String(v.name) + (same && kind ? " (" + kind + ")" : "");
   }
   /* Качество голоса: нейросетевые голоса браузера звучат почти как человек.
      Edge: «Microsoft … Online (Natural)» — облачные, нужен интернет.
@@ -4409,8 +4432,8 @@
     return ruVoices().slice().sort(function(a, b){ return voiceInfo(b).q - voiceInfo(a).q; });
   }
   function girlVoice(){
-    if(voicePref.name){
-      var chosen = VOICES.filter(function(v){ return v.name === voicePref.name; })[0];
+    if(voicePref.uri || voicePref.name){
+      var chosen = ruVoices().filter(function(v){ return voicePref.uri ? vKey(v) === voicePref.uri : v.name === voicePref.name; })[0];
       if(chosen && !(chosen.localService === false && !isOnline())) return chosen;
     }
     var r = rankedVoices();
@@ -4532,11 +4555,15 @@
     var sel = $("optVoice");
     if(!sel) return;
     var list = rankedVoices();
-    var cur = voicePref.name || "";
-    var auto = girlVoice();
-    sel.innerHTML = '<option value="">Автоматически' + (auto ? ' (' + String(auto.name).replace(/[<>&"]/g, "") + ')' : '') + '</option>' + list.map(function(v){
-      var n = String(v.name).replace(/[<>&"]/g, ""), inf = voiceInfo(v);
-      return '<option value="' + n + '">' + (inf.q >= 90 ? "⭐ " : "") + n + (inf.tag ? " — " + inf.tag : "") + '</option>';
+    var cur = voicePref.uri || "";
+    if(!cur && voicePref.name){ var byName = list.filter(function(v){ return v.name === voicePref.name; })[0]; if(byName) cur = vKey(byName); }
+    var keep = voicePref.uri; voicePref.uri = ""; var nameKeep = voicePref.name; voicePref.name = "";
+    var auto = girlVoice();                                   /* что выбрал бы режим «Автоматически» */
+    voicePref.uri = keep; voicePref.name = nameKeep;
+    sel.innerHTML = '<option value="">Автоматически' + (auto ? ' (' + esc(voiceLabel(auto, list)) + ')' : '') + '</option>' + list.map(function(v){
+      var inf = voiceInfo(v);
+      var lbl = voiceLabel(v, list), tag = inf.tag && lbl.indexOf(inf.tag) < 0 ? " — " + inf.tag : "";
+      return '<option value="' + esc(vKey(v)) + '">' + (inf.q >= 90 ? "⭐ " : "") + esc(lbl) + tag + '</option>';
     }).join("");
     var hint = $("voiceHint");
     if(hint){
@@ -4546,7 +4573,7 @@
         "На iPhone и Mac скачайте голос «Милена (улучшенный)»: Настройки → Универсальный доступ → Устный контент → Голоса → Русский.";
     }
     if(!list.length) sel.innerHTML += '<option value="" disabled>Русских голосов в системе нет</option>';
-    sel.value = list.some(function(v){ return v.name === cur; }) ? cur : "";
+    sel.value = list.some(function(v){ return vKey(v) === cur; }) ? cur : "";
   }
 
   /* =================== звуки =================== */
@@ -4850,7 +4877,7 @@
   });
   $("optBreak").addEventListener("change", function(){ settings.breakMin = Number(this.value); saveSettings(); });
   $("optName").addEventListener("change", function(){ setName(this.value); this.value = progress.name; });
-  $("optVoice").addEventListener("change", function(){ voicePref.name = this.value || ""; writeJSON(VOICE_KEY, voicePref); });
+  $("optVoice").addEventListener("change", function(){ voicePref.uri = this.value || ""; voicePref.name = ""; writeJSON(VOICE_KEY, voicePref); fillVoiceSelect(); });
   function syncVoiceSliders(){
     $("optPitch").value = String(voicePref.pitch || 1);
     $("optRate").value = String(voicePref.rate || 1.25);
