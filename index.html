@@ -1126,14 +1126,14 @@
     </div>
 
     <div class="opt">
-      <div><div class="lbl">Звук и озвучка</div><div class="dsc">Сигналы и голос Ани. Если выключить — подписи в сценах остаются на экране.</div><div class="dsc hidden" id="iosSoundHint">На iPhone и iPad: если звука нет, проверьте переключатель «Бесшумно» сбоку (не должно быть видно оранжевой полоски) и громкость. Звук включается после первого касания экрана.</div></div>
+      <div><div class="lbl">Звук и озвучка</div><div class="dsc">Сигналы и голос Ани. Если выключить — подписи в сценах остаются на экране.</div><div class="dsc" id="audioState"></div><div class="dsc hidden" id="iosSoundHint">На iPhone и iPad: если звука нет, проверьте переключатель «Бесшумно» сбоку (не должно быть видно оранжевой полоски) и громкость. Звук включается после первого касания экрана.</div></div>
       <label class="switch"><input type="checkbox" id="optSound" checked><b aria-hidden="true"></b></label>
     </div>
 
     <div class="opt">
-      <div><div class="lbl">Записанный голос Ани</div><div class="dsc" id="clipsNote">Фразы Ани, записанные заранее голосом Siri (файл voice.js рядом с игрой).</div></div>
+      <div><div class="lbl">Голос Ани (Siri)</div><div class="dsc" id="clipsNote">Фразы Ани, записанные заранее голосом Siri (файл voice.js рядом с игрой).</div></div>
       <div class="ctl">
-        <label class="switch"><input type="checkbox" id="optClips" checked><b aria-hidden="true"></b></label>
+        <label class="switch hidden"><input type="checkbox" id="optClips" checked><b aria-hidden="true"></b></label>
         <button class="btn ghost small" id="clipTest" type="button">▶ Послушать</button>
       </div>
     </div>
@@ -1146,6 +1146,7 @@
       </div>
     </div>
 
+    <div class="hidden" id="ttsOpts" aria-hidden="true">
     <div class="opt">
       <div><div class="lbl">Голос синтезатора</div><div class="dsc">Читает всё, для чего нет записи Siri (и всё подряд, если запись выключена). «Автоматически» — лучший русский голос из доступных, женский, если есть. ⭐ — нейросетевые и улучшенные голоса.</div><div class="dsc" id="voiceHint"></div></div>
       <div class="ctl">
@@ -1168,6 +1169,7 @@
         <label>Высота <input type="range" id="optPitch" min="0.8" max="1.6" step="0.05" value="1"> <b id="pitchVal">1,00</b></label>
         <label>Скорость <input type="range" id="optRate" min="0.8" max="1.5" step="0.05" value="1.25"> <b id="rateVal">1,25</b></label>
       </div>
+    </div>
     </div>
 
     <div class="opt">
@@ -4438,11 +4440,15 @@
   };
 
   /* =================== голос =================== */
+  /* Синтезатор речи отключён полностью: на iPhone/iPad он забирает звук у страницы,
+     и голос Siri (Web Audio) пропадает. Говорит только записанный голос Siri; фраза без записи — молча, подписью. */
+  var NO_TTS = true;
   var VOICES = [];
   function loadVoices(){
+    if(NO_TTS){ VOICES = []; return; }
     try{ VOICES = window.speechSynthesis ? (window.speechSynthesis.getVoices() || []) : []; } catch(e){ VOICES = []; }
   }
-  if(window.speechSynthesis){
+  if(!NO_TTS && window.speechSynthesis){
     loadVoices();
     if(window.speechSynthesis.addEventListener) window.speechSynthesis.addEventListener("voiceschanged", function(){ loadVoices(); fillVoiceSelect(); });
   }
@@ -4537,7 +4543,7 @@
      voice.js рядом с игрой: window.KOSMOS_VOICE = { clips: { "фраза": "base64 m4a", … } }.
      Фраза, для которой есть запись, звучит записью; остальные (условия задач и т. п.) — синтезатором. */
   var CLIPS = null, clipBufs = {}, clipOrder = [], clipNow = null;
-  function clipsReady(){ return !!(CLIPS && settings.clips !== false); }
+  function clipsReady(){ return !!(CLIPS && (NO_TTS || settings.clips !== false)); }
   function clipCount(){ return CLIPS ? Object.keys(CLIPS).length : 0; }
   function taskVoiceCount(){ return TASKV && TASKV.t ? Object.keys(TASKV.t).length : 0; }
   /* voice-tasks.js — задания: готовые фразы (c), шаблоны с местами для чисел и имён (t), записи чисел и имён (u) */
@@ -4756,6 +4762,7 @@
       if(k) return { clip: k, text: x };
       var sp = opts.tts ? null : spliceFor(x, sctx);
       if(sp) return { clip: "§" + sp.key + "|" + sp.units.join(","), splice: sp, text: x };
+      if(NO_TTS) return { text: x, skip: true };
       var c = x;
       if(settings.stress !== false) SPEECH_FIX.forEach(function(f){ c = c.replace(f[0], f[1]); });
       return { text: c };
@@ -4766,7 +4773,7 @@
       opts = opts || {};
       var parts = planSpeech(text, opts);
       if(!parts.length) return null;
-      var hasTts = !!(window.speechSynthesis && window.SpeechSynthesisUtterance);
+      var hasTts = !NO_TTS && !!(window.speechSynthesis && window.SpeechSynthesisUtterance);
       if(!hasTts && !parts.some(function(p){ return p.clip; })) return null;
       loadVoices();
       settleSpeech();
@@ -4791,6 +4798,7 @@
     if(gen !== speechGen) return;
     if(!speechQueue.length){ setSpeakerState(false); settleSpeech(); return; }
     var item = speechQueue.shift(), text = item.text;
+    if(item.skip){ setTimeout(function(){ if(gen === speechGen) speechStep(gen); }, 0); return; }
     var started = false, advanced = false, watch = null;
     function next(){
       if(advanced) return;
@@ -4801,6 +4809,7 @@
     }
     if(item.clip){
       var ctx = audio();
+      if(ctx && ctx.__broken && NO_TTS){ try{ ctx = newCtx() || ctx; }catch(e){} }
       if(ctx && !ctx.__broken){
         watch = setTimeout(next, 30000);
         clipBuffer(item.clip, ctx, item).then(function(buf){
@@ -4820,16 +4829,22 @@
           setTimeout(function(){
             if(clipNow !== src || gen !== speechGen || advanced) return;
             if(ctx.currentTime - t0 < 0.15){
-              ctx.__broken = true; stopClip(); clearTimeout(watch); speakTts();
+              ctx.__broken = true; stopClip(); clearTimeout(watch);
+              if(NO_TTS && !item.retried){ item.retried = true; speechQueue.unshift(item); advanced = true; try{ newCtx(); }catch(e){} setTimeout(function(){ if(gen === speechGen) speechStep(gen); }, 150); return; }
+              speakTts();
             }
           }, 450);
-        }, function(){ if(gen !== speechGen || advanced) return; clearTimeout(watch); speakTts(); });
+        }, function(){
+          if(gen !== speechGen || advanced) return; clearTimeout(watch);
+          if(NO_TTS && !item.retried){ item.retried = true; speechQueue.unshift(item); advanced = true; try{ newCtx(); }catch(e){} setTimeout(function(){ if(gen === speechGen) speechStep(gen); }, 150); return; }
+          speakTts();
+        });
         return;
       }
     }
     speakTts();
     function speakTts(){
-    if(!window.speechSynthesis || !window.SpeechSynthesisUtterance){ next(); return; }
+    if(NO_TTS || !window.speechSynthesis || !window.SpeechSynthesisUtterance){ next(); return; }
     if(item.clip){ text = item.text; if(settings.stress !== false) SPEECH_FIX.forEach(function(f){ text = text.replace(f[0], f[1]); }); }
     function makeU(){
       var u = new SpeechSynthesisUtterance(text);
@@ -4857,7 +4872,7 @@
     speechGen++;
     speechQueue = [];
     stopClip();
-    try{ if(window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) window.speechSynthesis.cancel(); }catch(e){}
+    try{ if(!NO_TTS && window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) window.speechSynthesis.cancel(); }catch(e){}
     setSpeakerState(false);
     settleSpeech();
   }
@@ -4922,7 +4937,7 @@
   }
   function unlockAudio(){
     try{ if(navigator.audioSession && navigator.audioSession.type !== "playback") navigator.audioSession.type = "playback"; }catch(e){}
-    if(!speechUnlocked && !clipsReady() && window.speechSynthesis && window.SpeechSynthesisUtterance && !speakerOn){
+    if(!NO_TTS && !speechUnlocked && !clipsReady() && window.speechSynthesis && window.SpeechSynthesisUtterance && !speakerOn){
       speechUnlocked = true;
       try{ var u = new SpeechSynthesisUtterance(" "); u.volume = 0; u.lang = "ru-RU"; window.speechSynthesis.speak(u); }catch(e){}
     }
@@ -5218,11 +5233,16 @@
     var n = clipCount(), cb = $("optClips");
     cb.checked = settings.clips !== false; cb.disabled = !n;
     $("clipTest").disabled = !n; $("clipTuneRow").classList.toggle("hidden", !n);
+    var st = $("audioState");
+    if(st){
+      var c = (typeof actx !== "undefined") ? actx : null;
+      st.textContent = !settings.sound ? "" : !c ? "Звук включится после первого касания экрана." :
+        (c.state === "running" && !c.__broken) ? "Звук: работает." : "Звук приостановлен — коснитесь экрана, он включится снова.";
+    }
     var tv = taskVoiceCount();
-    $("clipsNote").textContent = n ? "Есть запись голосом Siri: " + n + " " + plural(n, "фраза", "фразы", "фраз") +
-                                     (tv ? ", в том числе задания (" + tv + " " + plural(tv, "шаблон", "шаблона", "шаблонов") + " с числами)" : ", задания читает синтезатор") +
-                                     ". Если выключить — всё читает синтезатор."
-                                   : "Записи нет: всё читает синтезатор. Запись голосом Siri делается на Mac — см. ЧИТАЙ-МЕНЯ, раздел «ГОЛОС SIRI».";
+    $("clipsNote").textContent = n ? "Все фразы Ани и задания звучат записанным голосом Siri (" + n + " " + plural(n, "фраза", "фразы", "фраз") +
+                                     (tv ? " и " + tv + " " + plural(tv, "шаблон", "шаблона", "шаблонов") + " заданий" : "") + ")."
+                                   : "Файлы голоса (voice.js, voice-tasks.js) не найдены рядом с игрой — Аня молчит, подписи остаются на экране.";
   }
   window.syncVoiceUi = syncVoiceUi;
   $("optClips").addEventListener("change", function(){ settings.clips = this.checked; saveSettings(); stopAllSpeech(); });
@@ -5253,6 +5273,7 @@
   $("clipTest").addEventListener("click", function(){
     if(speakerOn){ stopAllSpeech(); return; }
     speakAll("Привет" + withName(", ") + "! Меня зовут Аня. Полетели к планетам!");
+    setTimeout(syncVoiceUi, 1200);
   });
   function syncVoiceSliders(){
     $("optPitch").value = String(voicePref.pitch || 1);
