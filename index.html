@@ -1127,7 +1127,23 @@
     </div>
 
     <div class="opt">
-      <div><div class="lbl">Голос</div><div class="dsc">«Автоматически» — лучший русский голос из доступных, женский, если есть. ⭐ — нейросетевые и улучшенные голоса.</div><div class="dsc" id="voiceHint"></div></div>
+      <div><div class="lbl">Записанный голос Ани</div><div class="dsc" id="clipsNote">Фразы Ани, записанные заранее голосом Siri (файл voice.js рядом с игрой).</div></div>
+      <div class="ctl">
+        <label class="switch"><input type="checkbox" id="optClips" checked><b aria-hidden="true"></b></label>
+        <button class="btn ghost small" id="clipTest" type="button">▶ Послушать</button>
+      </div>
+    </div>
+
+    <div class="opt" id="clipTuneRow">
+      <div><div class="lbl">Высота и скорость записанного голоса</div><div class="dsc">Меняются независимо: выше — голос звучит моложе, скорость — темп речи. 1,00 — как записано.</div></div>
+      <div class="ctl sliders">
+        <label>Высота <input type="range" id="optCPitch" min="0.8" max="1.4" step="0.05" value="1"> <b id="cpitchVal">1,00</b></label>
+        <label>Скорость <input type="range" id="optCRate" min="0.7" max="1.5" step="0.05" value="1"> <b id="crateVal">1,00</b></label>
+      </div>
+    </div>
+
+    <div class="opt">
+      <div><div class="lbl">Голос синтезатора</div><div class="dsc">Читает всё, для чего нет записи Siri (и всё подряд, если запись выключена). «Автоматически» — лучший русский голос из доступных, женский, если есть. ⭐ — нейросетевые и улучшенные голоса.</div><div class="dsc" id="voiceHint"></div></div>
       <div class="ctl">
         <select id="optVoice"><option value="">Автоматически</option></select>
         <button class="btn ghost small" id="voiceTest" type="button">▶ Послушать</button>
@@ -1143,7 +1159,7 @@
     </div>
 
     <div class="opt">
-      <div><div class="lbl">Высота и скорость голоса</div><div class="dsc">Выше — голос звучит моложе. Не у всех голосов высота меняется.</div></div>
+      <div><div class="lbl">Высота и скорость синтезатора</div><div class="dsc">Для голоса синтезатора. Выше — голос звучит моложе. Не у всех голосов высота меняется.</div></div>
       <div class="ctl sliders">
         <label>Высота <input type="range" id="optPitch" min="0.8" max="1.6" step="0.05" value="1"> <b id="pitchVal">1,00</b></label>
         <label>Скорость <input type="range" id="optRate" min="0.8" max="1.5" step="0.05" value="1.25"> <b id="rateVal">1,25</b></label>
@@ -1261,7 +1277,7 @@
 
   /* ---------- настройки ---------- */
   var storedSettings = readJSON(SETTINGS_KEY, {});
-  var settings = Object.assign({ v:2, timer:false, sound:true, len:10, range:100, adapt:true, breakMin:30, stress:true }, storedSettings);
+  var settings = Object.assign({ v:2, timer:false, sound:true, len:10, range:100, adapt:true, breakMin:30, stress:true, clips:true }, storedSettings);
   if(storedSettings.v == null){ settings.range = 100; settings.v = 2; writeJSON(SETTINGS_KEY, settings); }  /* по умолчанию теперь «до 100» */
   settings.len = [6,10,12].indexOf(Number(settings.len)) >= 0 ? Number(settings.len) : 10;
   settings.range = Number(settings.range) === 20 ? 20 : 100;
@@ -4055,6 +4071,53 @@
     });
   }
 
+  function narrateFact(lead, fact, opts){ return narrate(fact ? lead + " " + fact : lead, opts); }
+
+  /* Все фразы, которые Аня произносит в сценах, — для записи голосом Siri (см. ЧИТАЙ-МЕНЯ, «Голос Siri»).
+     N — имя ребёнка или "" (без имени). Тексты здесь должны совпадать с текстами сцен — это проверяет тест. */
+  function narrationCatalog(N){
+    var out = [], hi = N ? ", " + N : "";
+    function add(t){ out.push(t); }
+    add("Привет" + hi + "! Меня зовут Аня. Полетели к планетам!");
+    add($("startLead") ? $("startLead").textContent : "");
+    add("Привет" + hi + "! Меня зовут Аня. Я хочу облететь планеты Солнечной системы и узнать о них больше.");
+    add("Но ракете нужно топливо. Его даёт каждое задание, которое ты решишь верно. Поможешь мне?");
+    ["А теперь немного о доме.", "Кстати, вот интересный факт.", "И напоследок — факт о Земле."].forEach(add);
+    ALL_STOPS.forEach(function(p){
+      add("Садимся в ракету! Первая остановка — " + p.name + ", " + p.about + ".");
+      add("Садимся в ракету! Следующая остановка — " + p.name + ", " + p.about + ".");
+      add(p.site ? "Прибываем к " + p.dat + "! Твёрдой поверхности у него нет, поэтому садимся на его спутник — " + p.site.acc + "."
+                 : "Прибываем на " + p.acc + "…");
+      var note = (SKIES[skyKey(p)] || {}).note;
+      add(note || "Дверь открыта.");
+    });
+    Object.keys(PLANET_FACTS).forEach(function(k){ PLANET_FACTS[k].forEach(add); });
+    [6, 10, 12].forEach(function(n){ add(tasksIntro(PLANETS[0].id, n)); add(tasksIntro(STATION_ID, n)); });
+    for(var pct = 0; pct <= 100; pct++){
+      var first = (N ? N + ", ты заправила" : "Ты заправила") + " ракету на " + pctWord(pct) + "! ";
+      if(pct >= 70) add(first + "Вот это смекалка!");
+      else add("Ты набрала " + pctWord(pct) + ", а нужно хотя бы 70.");
+    }
+    add("Спасибо, теперь можно лететь дальше.");
+    add("Наше путешествие по планетам завершено. Держим курс домой — к Земле!");
+    add("Но сначала — космическая викторина! Проверим, что ты запомнила в пути.");
+    add("Решим ещё несколько задач или вернёмся на главный экран?");
+    add("Эти задачи тебе пока незнакомы — ничего страшного!");
+    add("Вернёмся к ним позже, когда пройдёте такие в школе.");
+    add("Эту тему ты пока не проходила в школе — ничего страшного! Пролетим мимо, а когда пройдёте её, сюда можно будет вернуться.");
+    add("Топлива не хватило, и я пока остаюсь здесь. Мне немного грустно.");
+    add("Попробуем ещё раз? Всё обязательно получится!");
+    [20, 30, 45].forEach(function(m){ add("Мы занимаемся уже " + m + " " + plural(m, "минуту", "минуты", "минут") + ". Пора немного отдохнуть!"); });
+    add("Встань, потянись, поморгай и посмотри в окно вдаль. Глазам и спине тоже нужен перерыв.");
+    add("Спасибо" + hi + ", ты настоящая помощница! Я всегда рада полететь с тобой снова.");
+    add("Вот и наша Земля!");
+    add("Ура! Мы облетели все планеты Солнечной системы и узнали о них много нового.");
+    for(var q = 0; q <= 5; q++) add("В викторине ты ответила верно на " + q + " из 5 вопросов!");
+    var seen = {}, list = [];
+    out.forEach(function(t){ splitSentences(toPlain(t)).forEach(function(x){ if(!seen[x]){ seen[x] = true; list.push(x); } }); });
+    return list;
+  }
+
   var GROUNDS = {
     "moon":    { top:"#9a9ea6", arc:"#7f848d", rocks:["#62666e","#4f535a","#c9ccd2"], dust:"#d9dce1" },
     "ceres":   { top:"#7d766c", arc:"#655f57", rocks:["#4a453f","#3a3631","#cfc8bd"], dust:"#cbc4b9" },
@@ -4174,8 +4237,8 @@
     sfxRocket("launch", 3600);
     return sleep(500).then(function(){ return moveRocket(rocket.x, -620, rocket.s * .85, 3000, "in"); });
   }
-  function tasksIntro(level){
-    var n = seriesLength();
+  function tasksIntro(level, len){
+    var n = len || seriesLength();
     if(isStation(level)) return "Здесь " + tasksWord(n) + " на смекалку. Читай внимательно — в задачах бывают хитрости! Если задание тебе пока незнакомо, его можно пропустить.";
     return "Здесь " + tasksWord(n) + ". Каждый верный ответ — порция топлива. Чтобы лететь дальше, нужно заправить ракету хотя бы на 70 процентов.";
   }
@@ -4224,7 +4287,7 @@
       if(Math.random() < .7) fireComet();
       await narrate("Привет" + withName(", ") + "! Меня зовут Аня. Я хочу облететь планеты Солнечной системы и узнать о них больше."); if(!alive()) return;
       await narrate("Но ракете нужно топливо. Его даёт каждое задание, которое ты решишь верно. Поможешь мне?"); if(!alive()) return;
-      await narrate("Немного о доме: " + nextFact("Земля"), { min:3500 }); if(!alive()) return;
+      await narrateFact("А теперь немного о доме.", nextFact("Земля"), { min:3500 }); if(!alive()) return;
       var go = narrate("Садимся в ракету! Первая остановка — " + planet.name + ", " + planet.about + ".", { pause:300 });
       await boardRocket(); if(!alive()) return;
       await go; if(!alive()) return;
@@ -4318,7 +4381,7 @@
       await narrate("Ты набрала " + pctWord(p) + ", а нужно хотя бы 70."); if(!alive()) return;
       await narrate("Топлива не хватило, и я пока остаюсь здесь. Мне немного грустно."); if(!alive()) return;
       var f = nextFact(planet.name);
-      if(f){ await narrate("Кстати: " + f, { min:3500 }); if(!alive()) return; }
+      if(f){ await narrateFact("Кстати, вот интересный факт.", f, { min:3500 }); if(!alive()) return; }
       setFace("Happy");
       await narrate("Попробуем ещё раз? Всё обязательно получится!", { pause:0 });
     },
@@ -4366,7 +4429,7 @@
       if(opts.quizScore != null){
         await narrate("В викторине ты ответила верно на " + opts.quizScore + " из " + opts.quizTotal + " " + plural(opts.quizTotal, "вопроса", "вопросов", "вопросов") + "!"); if(!alive()) return;
       }
-      await narrate("Факт о Земле: " + nextFact("Земля"), { min:3500 }); if(!alive()) return;
+      await narrateFact("И напоследок — факт о Земле.", nextFact("Земля"), { min:3500 }); if(!alive()) return;
       finalStep();
     }
   };
@@ -4467,26 +4530,255 @@
   function settleSpeech(){
     if(speechDone){ var r = speechDone; speechDone = null; r(); }
   }
-  function speakAll(text){
+  /* ===== записанный голос (Siri) =====
+     voice.js рядом с игрой: window.KOSMOS_VOICE = { clips: { "фраза": "base64 m4a", … } }.
+     Фраза, для которой есть запись, звучит записью; остальные (условия задач и т. п.) — синтезатором. */
+  var CLIPS = null, clipBufs = {}, clipOrder = [], clipNow = null;
+  function clipsReady(){ return !!(CLIPS && settings.clips !== false); }
+  function clipCount(){ return CLIPS ? Object.keys(CLIPS).length : 0; }
+  function taskVoiceCount(){ return TASKV && TASKV.t ? Object.keys(TASKV.t).length : 0; }
+  /* voice-tasks.js — задания: готовые фразы (c), шаблоны с местами для чисел и имён (t), записи чисел и имён (u) */
+  var TASKV = null;
+  function mergeClips(){
+    var V = window.KOSMOS_VOICE, T = window.KOSMOS_VOICE_TASKS;
+    if(V && V.clips) CLIPS = V.clips;
+    if(T){
+      TASKV = T;
+      if(T.c){ CLIPS = CLIPS || {}; for(var k in T.c) if(!CLIPS[k]) CLIPS[k] = T.c[k]; }
+    }
+    if(window.syncVoiceUi) window.syncVoiceUi();
+  }
+  (function loadClips(){
+    ["voice.js", "voice-tasks.js"].forEach(function(f){
+      var ready = f === "voice.js" ? window.KOSMOS_VOICE : window.KOSMOS_VOICE_TASKS;
+      if(ready){ mergeClips(); return; }
+      try{
+        var sc = document.createElement("script");
+        sc.src = f; sc.async = true;
+        sc.onload = mergeClips; sc.onerror = mergeClips;
+        document.head.appendChild(sc);
+      }catch(e){}
+    });
+  })();
+  /* Склейка задания: «Аня собрала» + «двадцать одну» + «ракушку, Ваня —» + … */
+  var KID_FORMS = null;
+  function kidForms(){
+    if(KID_FORMS) return KID_FORMS;
+    KID_FORMS = {};
+    (typeof KIDS !== "undefined" ? KIDS : []).forEach(function(k){ KID_FORMS[k[0]] = ["n", k[0]]; KID_FORMS[k[1]] = ["g", k[0]]; });
+    return KID_FORMS;
+  }
+  function unitForm(n, form){
+    if(form === "gen") return "gen";
+    var u = n % 10, teen = n % 100 >= 10 && n % 100 <= 19;
+    if(teen || (u !== 1 && u !== 2)) return "m";
+    if(u === 2) return form === "f" || form === "fa" ? "f" : "m";
+    return form;
+  }
+  function spliceFor(sentence, ctx){
+    if(!TASKV || !TASKV.t || !clipsReady()) return null;
+    var KF = kidForms(), re = /\d+|[А-Яа-яЁё]+/g, m, toks = [];
+    while((m = re.exec(sentence))){
+      var w = m[0];
+      if(/^\d+$/.test(w)) toks.push({ k:"n", v:Number(w), a:m.index, b:m.index + w.length });
+      else if(KF[w]) toks.push({ k:"p", c:KF[w][0], v:KF[w][1], a:m.index, b:m.index + w.length });
+    }
+    if(!toks.length) return null;
+    var nNum = toks.filter(function(t){ return t.k === "n"; }).length, nName = toks.length - nNum;
+    /* сначала имена как есть (Ваня в задаче всегда Ваня), потом — как места для имён; числа — сначала все как места */
+    for(var nm = 0; nm < (1 << nName); nm++){
+      for(var nmask = (1 << nNum) - 1; nmask >= 0; nmask--){
+        var key = "", last = 0, ni = 0, pi = 0, vals = [];
+        toks.forEach(function(t){
+          var abs = t.k === "n" ? (nmask >> (ni++)) & 1 : (nm >> (pi++)) & 1;
+          if(!abs) return;
+          key += sentence.slice(last, t.a) + (t.k === "n" ? "#" : "@" + t.c); last = t.b; vals.push(t);
+        });
+        key += sentence.slice(last);
+        var T = TASKV.t[key];
+        if(!T) continue;
+        var units = [], g = ctx.g, ok = true;
+        T.s.forEach(function(sl, i){
+          var t = vals[i], u;
+          if(!t || t.k !== sl.k){ ok = false; return; }
+          if(sl.k === "p") u = "p" + sl.c + ":" + t.v;
+          else {
+            var f = sl.f;
+            if(f === "inh") f = g === "f" ? (sl.c === "acc" ? "fa" : "f") : g === "n" ? "n" : "m";
+            else if(sl.g) g = sl.g;
+            u = unitForm(t.v, f) + ":" + t.v;
+          }
+          if(!TASKV.u[u]) ok = false;
+          units.push(u);
+        });
+        if(!ok) return null;
+        ctx.g = g;
+        return { key: key, parts: T.p, units: units };
+      }
+    }
+    return null;
+  }
+  /* если записи с именем нет (имя поменяли) — берём ту же фразу без имени */
+  function clipFor(sentence){
+    if(!clipsReady()) return null;
+    if(CLIPS[sentence]) return sentence;
+    var n = playerName();
+    if(n && sentence.indexOf(n) >= 0){
+      var t = sentence.split(", " + n).join("");
+      if(t.indexOf(n + ", ") === 0){ t = t.slice(n.length + 2); t = t.charAt(0).toUpperCase() + t.slice(1); }
+      if(CLIPS[t]) return t;
+    }
+    return null;
+  }
+  function b64buf(b64, ctx){
+    var bin = atob(b64), arr = new Uint8Array(bin.length);
+    for(var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return new Promise(function(res, rej){
+      var pr = ctx.decodeAudioData(arr.buffer, res, rej);
+      if(pr && pr.then) pr.then(res, rej);
+    });
+  }
+  var unitBufs = {};
+  function unitBuffer(id, b64, ctx){
+    if(unitBufs[id]) return Promise.resolve(unitBufs[id]);
+    return b64buf(b64, ctx).then(function(b){ b = trimEdges(b, ctx); unitBufs[id] = b; return b; });
+  }
+  /* некоторые декодеры оставляют в начале AAC «разгонную» тишину — срезаем цифровую тишину по краям (не больше 150 мс) */
+  function trimEdges(b, ctx){
+    var x = b.getChannelData(0), lim = Math.round(b.sampleRate * 0.15), s = 0, e = x.length;
+    while(s < lim && s < e && Math.abs(x[s]) < 2e-4) s++;
+    while(x.length - e < lim && e > s && Math.abs(x[e - 1]) < 2e-4) e--;
+    if(s === 0 && e === x.length) return b;
+    var nb = ctx.createBuffer(1, Math.max(1, e - s), b.sampleRate);
+    nb.getChannelData(0).set(x.subarray(s, e));
+    return nb;
+  }
+  /* склейка кусков с плавным переходом 8 мс */
+  function joinBuffers(list, ctx){
+    var sr = list[0].sampleRate, xf = Math.round(sr * 0.008), total = 0;
+    list.forEach(function(b, i){ total += b.length - (i ? xf : 0); });
+    var out = ctx.createBuffer(1, Math.max(1, total), sr), y = out.getChannelData(0), pos = 0;
+    list.forEach(function(b, i){
+      var x = b.getChannelData(0), start = i ? pos - xf : 0;
+      for(var j = 0; j < x.length; j++){
+        var k = start + j; if(k < 0 || k >= y.length) continue;
+        if(i && j < xf){ var r = j / xf; y[k] = y[k] * (1 - r) + x[j] * r; } else y[k] = x[j];
+      }
+      pos = start + x.length;
+    });
+    return out;
+  }
+  function spliceBuffer(sp, ctx){
+    var jobs = [], order = [];
+    sp.parts.forEach(function(p, i){
+      if(p) order.push(unitBuffer("§" + sp.key + "#" + i, p, ctx));
+      if(i < sp.units.length) order.push(unitBuffer(sp.units[i], TASKV.u[sp.units[i]], ctx));
+    });
+    return Promise.all(order).then(function(bufs){ return joinBuffers(bufs, ctx); });
+  }
+  function clipBuffer(key, ctx, item){
+    if(clipBufs[key]) return Promise.resolve(clipBufs[key]);
+    if(item && item.splice){
+      return spliceBuffer(item.splice, ctx).then(function(buf){
+        clipBufs[key] = buf; clipOrder.push(key);
+        if(clipOrder.length > 40) delete clipBufs[clipOrder.shift()];
+        return buf;
+      });
+    }
+    var bin = atob(CLIPS[key]), arr = new Uint8Array(bin.length);
+    for(var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return new Promise(function(res, rej){
+      var pr = ctx.decodeAudioData(arr.buffer, res, rej);      /* старый Safari понимает только колбэки */
+      if(pr && pr.then) pr.then(res, rej);
+    }).then(function(buf){
+      clipBufs[key] = buf; clipOrder.push(key);
+      if(clipOrder.length > 40) delete clipBufs[clipOrder.shift()];
+      return buf;
+    });
+  }
+  /* Высота и скорость записей независимо друг от друга:
+     WSOLA меняет темп без изменения высоты, а playbackRate потом поднимает высоту (и темп) в cpitch раз.
+     Итог: высота × cpitch, скорость × crate. Обработанные буферы кэшируются. */
+  function clipPitch(){ return voicePref.cpitch || 1; }
+  function clipRate(){ return voicePref.crate || 1; }
+  function wsola(x, sr, tempo){
+    if(Math.abs(tempo - 1) < 0.01) return x;
+    var N = Math.round(sr * 0.03), Ha = N >> 1, S = Math.round(sr * 0.012);
+    var outLen = Math.floor(x.length / tempo), y = new Float32Array(outLen + N), wsum = new Float32Array(outLen + N);
+    var win = new Float32Array(N);
+    for(var i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / N);
+    var prev = 0, step = sr > 30000 ? 4 : 2;
+    for(var k = 0; k * Ha < outLen; k++){
+      var nominal = Math.round(k * Ha * tempo), best = nominal;
+      if(k > 0){
+        var nat = prev + Ha, bestC = -Infinity;
+        for(var d = -S; d <= S; d += step){
+          var p = nominal + d;
+          if(p < 0 || p + N >= x.length) continue;
+          var c = 0;
+          for(var j = 0; j < N; j += step) c += x[p + j] * x[nat + j < x.length ? nat + j : x.length - 1];
+          if(c > bestC){ bestC = c; best = p; }
+        }
+      }
+      if(best < 0) best = 0;
+      if(best + N > x.length) best = Math.max(0, x.length - N);
+      var o = k * Ha;
+      for(var j2 = 0; j2 < N && o + j2 < y.length; j2++){ y[o + j2] += x[best + j2] * win[j2]; wsum[o + j2] += win[j2]; }
+      prev = best;
+    }
+    for(var m = 0; m < outLen; m++) if(wsum[m] > 1e-3) y[m] /= wsum[m];
+    return y.subarray(0, outLen);
+  }
+  var tunedBufs = {}, tunedOrder = [];
+  function tunedBuffer(key, buf, ctx){
+    var p = clipPitch(), r = clipRate(), tempo = r / p;
+    if(Math.abs(tempo - 1) < 0.01) return buf;
+    var tk = key + "|" + tempo.toFixed(3);
+    if(tunedBufs[tk]) return tunedBufs[tk];
+    var y = wsola(buf.getChannelData(0), buf.sampleRate, tempo);
+    var nb = ctx.createBuffer(1, Math.max(1, y.length), buf.sampleRate);
+    nb.getChannelData(0).set(y);
+    tunedBufs[tk] = nb; tunedOrder.push(tk);
+    if(tunedOrder.length > 40) delete tunedBufs[tunedOrder.shift()];
+    return nb;
+  }
+  function stopClip(){ if(clipNow){ try{ clipNow.onended = null; clipNow.stop(); }catch(e){} clipNow = null; } }
+
+  /* план озвучки: для каждого предложения — запись, склейка или синтезатор */
+  function planSpeech(text, opts){
+    opts = opts || {};
+    var parts = splitSentences(toPlain(text)), sctx = { g:"m" };
+    return parts.map(function(x){
+      var k = opts.tts ? null : clipFor(x);
+      if(k) return { clip: k, text: x };
+      var sp = opts.tts ? null : spliceFor(x, sctx);
+      if(sp) return { clip: "§" + sp.key + "|" + sp.units.join(","), splice: sp, text: x };
+      var c = x;
+      if(settings.stress !== false) SPEECH_FIX.forEach(function(f){ c = c.replace(f[0], f[1]); });
+      return { text: c };
+    });
+  }
+  function speakAll(text, opts){
     try{
-      if(!window.speechSynthesis || !window.SpeechSynthesisUtterance) return null;
-      var clean = toPlain(text);
-      if(settings.stress !== false) SPEECH_FIX.forEach(function(f){ clean = clean.replace(f[0], f[1]); });
-      var parts = splitSentences(clean);
+      opts = opts || {};
+      var parts = planSpeech(text, opts);
       if(!parts.length) return null;
+      var hasTts = !!(window.speechSynthesis && window.SpeechSynthesisUtterance);
+      if(!hasTts && !parts.some(function(p){ return p.clip; })) return null;
       loadVoices();
       settleSpeech();
       speechGen++;
       var gen = speechGen;
       speechQueue = parts;
-      var busy = window.speechSynthesis.speaking || window.speechSynthesis.pending;
+      stopClip();
+      var busy = hasTts && (window.speechSynthesis.speaking || window.speechSynthesis.pending);
       if(busy) window.speechSynthesis.cancel();
       setSpeakerState(true);
       return new Promise(function(resolve){
         speechDone = resolve;
         setTimeout(function(){
           if(gen !== speechGen) return;
-          try{ window.speechSynthesis.resume(); }catch(e){}
+          try{ if(hasTts) window.speechSynthesis.resume(); }catch(e){}
           speechStep(gen);
         }, busy ? 200 : 30);
       });
@@ -4495,15 +4787,36 @@
   function speechStep(gen){
     if(gen !== speechGen) return;
     if(!speechQueue.length){ setSpeakerState(false); settleSpeech(); return; }
-    var text = speechQueue.shift();
+    var item = speechQueue.shift(), text = item.text;
     var started = false, advanced = false, watch = null;
     function next(){
       if(advanced) return;
       advanced = true;
       clearTimeout(watch);
       if(gen !== speechGen) return;
-      setTimeout(function(){ speechStep(gen); }, 120);   /* пауза между предложениями */
+      setTimeout(function(){ speechStep(gen); }, item.clip ? 60 : 120);   /* пауза между предложениями */
     }
+    if(item.clip){
+      var ctx = audio();
+      if(ctx){
+        watch = setTimeout(next, 30000);
+        clipBuffer(item.clip, ctx, item).then(function(buf){
+          if(gen !== speechGen || advanced) return;
+          var src = ctx.createBufferSource();
+          buf = tunedBuffer(item.clip, buf, ctx);
+          src.buffer = buf; src.playbackRate.value = clipPitch(); src.connect(ctx.destination);
+          src.onended = function(){ if(clipNow === src) clipNow = null; next(); };
+          clipNow = src;
+          src.start(0);
+          clearTimeout(watch); watch = setTimeout(next, buf.duration / clipPitch() * 1000 + 3000);
+        }, function(){ if(gen !== speechGen || advanced) return; clearTimeout(watch); speakTts(); });
+        return;
+      }
+    }
+    speakTts();
+    function speakTts(){
+    if(!window.speechSynthesis || !window.SpeechSynthesisUtterance){ next(); return; }
+    if(item.clip){ text = item.text; if(settings.stress !== false) SPEECH_FIX.forEach(function(f){ text = text.replace(f[0], f[1]); }); }
     function makeU(){
       var u = new SpeechSynthesisUtterance(text);
       var v = girlVoice();
@@ -4524,10 +4837,12 @@
       if(window.speechSynthesis.speaking || window.speechSynthesis.pending) return;
       try{ window.speechSynthesis.speak(makeU()); }catch(e){}
     }, 900);
+    }
   }
   function stopAllSpeech(){
     speechGen++;
     speechQueue = [];
+    stopClip();
     try{ if(window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) window.speechSynthesis.cancel(); }catch(e){}
     setSpeakerState(false);
     settleSpeech();
@@ -4805,7 +5120,7 @@
     $("optBreak").value = String(settings.breakMin);
     $("optName").value = progress.name || "";
     $("optPlanet").value = "0";
-    loadVoices(); fillVoiceSelect(); syncVoiceSliders();
+    loadVoices(); fillVoiceSelect(); syncVoiceSliders(); syncClipSliders(); syncVoiceUi();
     var ok = writeJSON("__probe__", { a:1 });
     $("storageNote").textContent = ok ? "Прогресс и настройки сохраняются в этом браузере на этом устройстве."
                                       : "Хранилище браузера недоступно: прогресс не сохранится.";
@@ -4862,10 +5177,22 @@
   if(IOS) $("iosSoundHint").classList.remove("hidden");
   if(TESTER){ progress.intro = true; }
 
+  function syncVoiceUi(){
+    var n = clipCount(), cb = $("optClips");
+    cb.checked = settings.clips !== false; cb.disabled = !n;
+    $("clipTest").disabled = !n; $("clipTuneRow").classList.toggle("hidden", !n);
+    var tv = taskVoiceCount();
+    $("clipsNote").textContent = n ? "Есть запись голосом Siri: " + n + " " + plural(n, "фраза", "фразы", "фраз") +
+                                     (tv ? ", в том числе задания (" + tv + " " + plural(tv, "шаблон", "шаблона", "шаблонов") + " с числами)" : ", задания читает синтезатор") +
+                                     ". Если выключить — всё читает синтезатор."
+                                   : "Записи нет: всё читает синтезатор. Запись голосом Siri делается на Mac — см. ЧИТАЙ-МЕНЯ, раздел «ГОЛОС SIRI».";
+  }
+  window.syncVoiceUi = syncVoiceUi;
+  $("optClips").addEventListener("change", function(){ settings.clips = this.checked; saveSettings(); stopAllSpeech(); });
   $("optStress").addEventListener("change", function(){ settings.stress = this.checked; saveSettings(); });
   $("stressTest").addEventListener("click", function(){
     if(speakerOn){ stopAllSpeech(); return; }
-    speakAll("Церера, Деймос, Харон, спутник Ио, Япет, Миранда, Тритон, пояс Койпера.");
+    speakAll("Церера, Деймос, Харон, спутник Ио, Япет, Миранда, Тритон, пояс Койпера.", { tts:true });
   });
   $("optSound").addEventListener("change", function(){ settings.sound = this.checked; saveSettings(); if(!settings.sound){ stopAllSpeech(); stopRocketSound(); } syncSoundBtn(); });
   $("optAdapt").addEventListener("change", function(){ settings.adapt = this.checked; saveSettings(); });
@@ -4878,6 +5205,18 @@
   $("optBreak").addEventListener("change", function(){ settings.breakMin = Number(this.value); saveSettings(); });
   $("optName").addEventListener("change", function(){ setName(this.value); this.value = progress.name; });
   $("optVoice").addEventListener("change", function(){ voicePref.uri = this.value || ""; voicePref.name = ""; writeJSON(VOICE_KEY, voicePref); fillVoiceSelect(); });
+  function syncClipSliders(){
+    $("optCPitch").value = String(voicePref.cpitch || 1);
+    $("optCRate").value = String(voicePref.crate || 1);
+    $("cpitchVal").textContent = Number(voicePref.cpitch || 1).toFixed(2).replace(".", ",");
+    $("crateVal").textContent = Number(voicePref.crate || 1).toFixed(2).replace(".", ",");
+  }
+  $("optCPitch").addEventListener("input", function(){ voicePref.cpitch = Number(this.value); writeJSON(VOICE_KEY, voicePref); syncClipSliders(); });
+  $("optCRate").addEventListener("input", function(){ voicePref.crate = Number(this.value); writeJSON(VOICE_KEY, voicePref); syncClipSliders(); });
+  $("clipTest").addEventListener("click", function(){
+    if(speakerOn){ stopAllSpeech(); return; }
+    speakAll("Привет" + withName(", ") + "! Меня зовут Аня. Полетели к планетам!");
+  });
   function syncVoiceSliders(){
     $("optPitch").value = String(voicePref.pitch || 1);
     $("optRate").value = String(voicePref.rate || 1.25);
@@ -4932,6 +5271,9 @@
   /* только для автоматических проверок генераторов */
   window.__kosmos = { makeTask: makeTask, buildOptions: buildOptions, LEVELS: LEVELS, settings: settings, makeQuiz: makeQuiz,
                      scene: function(k, o){ runScene(k, o || {}); },
+                     catalog: function(n){ return narrationCatalog(n || ""); }, clipCount: clipCount,
+                     plan: function(t){ return planSpeech(t).map(function(p){ return p.splice ? "S" : p.clip ? "C" : "T"; }).join(""); },
+                     planFull: function(t){ return planSpeech(t).map(function(p){ return p.splice ? { k:p.splice.key, u:p.splice.units } : p.clip ? "C" : "T:" + p.text; }); },
                      forceTask: function(lv, sub){ var t = prepare(makeTask(lv, sub)); state.queue[state.index] = t; renderTask(); return t.sub === sub; },
                      queueSubs: function(){ return state.queue.slice(state.index).map(function(t){ return t.sub; }); },
                      skips: function(){ return state.skips || 0; }, progress: function(){ return progress; }, applyLook: applyLook,
