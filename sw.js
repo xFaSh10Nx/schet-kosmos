@@ -1,7 +1,7 @@
 /* Счёт-космос: работа без интернета.
    Все файлы игры кладутся в кэш при первом открытии. Дальше игра открывается из кэша,
    а свежая версия тихо скачивается в фоне и включается при следующем запуске. */
-var CACHE = "schet-kosmos-v17";
+var CACHE = "schet-kosmos-v18";
 var FILES = ["./", "index.html", "manifest.webmanifest", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "apple-touch-icon.png"];
 
 self.addEventListener("install", function(e){
