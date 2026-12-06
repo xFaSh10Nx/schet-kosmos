@@ -576,6 +576,9 @@
     .problem table.col{font-size:.74em}
     .problem table.col tr.carry td{height:.55em}
   }
+.appVer{text-align:center;opacity:.6;margin-top:.4rem}
+.updToast{position:fixed;left:50%;bottom:1.2rem;transform:translate(-50%,140%);background:#1d2b66;color:#eef2ff;border:1px solid #4ea8ff;border-radius:14px;padding:.7rem 1rem;font-size:1rem;z-index:9999;box-shadow:0 8px 30px rgba(0,0,0,.4);transition:transform .45s ease;max-width:92vw;text-align:center}
+.updToast.go{transform:translate(-50%,0)}
 </style>
 </head>
 <body>
@@ -1242,6 +1245,7 @@
       <button class="btn ghost" id="resetProgress" type="button" style="color:#ffb3be">Сбросить прогресс</button>
     </div>
     <p class="note" id="storageNote"></p>
+    <p class="note appVer" id="appVer"></p>
   </div>
 </div>
 
@@ -1254,6 +1258,8 @@
 </div>
 
 <script>
+  /* номер версии — виден внизу настроек; при каждой выдаче менять */
+  var APP_VERSION = "5.9.6", APP_DATE = "06.12.2026";
 (function(){
   "use strict";
 
@@ -1294,7 +1300,7 @@
   /* ---------- прогресс ---------- */
   function freshProgress(){
     return { v:3, reached:1, best:{}, last:{}, series:{}, intro:false, facts:{}, seen:{}, tier:{}, redo:{},
-             stats:{}, days:{}, mistakes:[], wallet:0, earnedTotal:0, owned:{}, look:{}, name:"", unknown:{}, skipped:{}, passed:{} };
+             stats:{}, days:{}, mistakes:[], wallet:0, earnedTotal:0, owned:{}, look:{}, name:"", unknown:{}, skipped:{}, passed:{}, declined:false };
   }
   var storedProgress = readJSON(PROGRESS_KEY, {});
   var progress = Object.assign(freshProgress(), storedProgress);
@@ -2821,7 +2827,7 @@
     state.screen = id === "gameScreen" ? "game" : (id === "hangarScreen" ? "hangar" : "start");
     $("homeBtn").classList.toggle("hidden", id === "startScreen");
     if(id !== "gameScreen") stopTimer();
-    if(id === "startScreen") renderStart();
+    if(id === "startScreen"){ renderStart(); if(window.__updateReady) setTimeout(function(){ if(window.tryApplyUpdate) window.tryApplyUpdate(); }, 400); }
     window.scrollTo(0, 0);
   }
 
@@ -4116,6 +4122,8 @@
     add("Спасибо, теперь можно лететь дальше.");
     add("Наше путешествие по планетам завершено. Держим курс домой — к Земле!");
     add("Но сначала — космическая викторина! Проверим, что ты запомнила в пути.");
+    add("Хорошо, полетим в другой раз!");
+    add("Ура" + hi + "! Ты всё-таки решила отправиться со мной в путешествие! Я очень рада!");
     add("Решим ещё несколько задач или вернёмся на главный экран?");
     add("Эти задачи тебе пока незнакомы — ничего страшного!");
     add("Вернёмся к ним позже, когда пройдёте такие в школе.");
@@ -4300,8 +4308,27 @@
       rocketAt(880, rocketGroundY(.82), .82);
       showSkip(function(){ runScene("arrival", { level: level }); });
       if(Math.random() < .7) fireComet();
-      await narrate("Привет" + withName(", ") + "! Меня зовут Аня. Я хочу облететь планеты Солнечной системы и узнать о них больше."); if(!alive()) return;
-      await narrate("Но ракете нужно топливо. Его даёт каждое задание, которое ты решишь верно. Поможешь мне?"); if(!alive()) return;
+      if(progress.declined){
+        /* в прошлый раз ответила «Нет», а теперь сама нажала «Летим!» — Аня радуется и не переспрашивает */
+        progress.declined = false; saveProgress();
+        await narrate("Ура" + withName(", ") + "! Ты всё-таки решила отправиться со мной в путешествие! Я очень рада!"); if(!alive()) return;
+        await narrate("Но ракете нужно топливо. Его даёт каждое задание, которое ты решишь верно."); if(!alive()) return;
+      } else {
+        await narrate("Привет" + withName(", ") + "! Меня зовут Аня. Я хочу облететь планеты Солнечной системы и узнать о них больше."); if(!alive()) return;
+        await narrate("Но ракете нужно топливо. Его даёт каждое задание, которое ты решишь верно. Поможешь мне?"); if(!alive()) return;
+        /* ребёнок отвечает сам: «Да» — летим, «Нет» — Аня не обижается, и мы на главном экране */
+        var yes = await new Promise(function(res){
+          sceneButton("Да", function(){ res(true); });
+          sceneButton2("Нет", function(){ res(false); });
+        });
+        if(!alive()) return;
+        if(!yes){
+          progress.intro = false; progress.declined = true; saveProgress();
+          await narrate("Хорошо, полетим в другой раз!", { pause:300 }); if(!alive()) return;
+          closeScene(); show("startScreen");
+          return;
+        }
+      }
       await narrateFact("А теперь немного о доме.", nextFact("Земля"), { min:3500 }); if(!alive()) return;
       var go = narrate("Садимся в ракету! Первая остановка — " + planet.name + ", " + planet.about + ".", { pause:300 });
       await boardRocket(); if(!alive()) return;
@@ -5255,6 +5282,7 @@
                                    : "Файлы голоса (voice.js, voice-tasks.js) не найдены рядом с игрой — Аня молчит, подписи остаются на экране.";
   }
   window.syncVoiceUi = syncVoiceUi;
+  $("appVer").textContent = "Версия " + APP_VERSION + " от " + APP_DATE;
   $("optClips").addEventListener("change", function(){ settings.clips = this.checked; saveSettings(); stopAllSpeech(); });
   $("optStress").addEventListener("change", function(){ settings.stress = this.checked; saveSettings(); });
   $("stressTest").addEventListener("click", function(){
@@ -5328,13 +5356,53 @@
 
   /* приложение на экране «Домой»: включается, только когда игра открыта с сайта (https) */
   if(/^https?:$/.test(location.protocol) && location.hostname !== "claude.ai"){
-    var lm = document.createElement("link"); lm.rel = "manifest"; lm.href = "manifest.webmanifest"; document.head.appendChild(lm);
-    var li = document.createElement("link"); li.rel = "apple-touch-icon"; li.href = "icons/icon-180.png"; document.head.appendChild(li);
-    var lf = document.createElement("link"); lf.rel = "icon"; lf.href = "icons/icon-192.png"; document.head.appendChild(lf);
+    if(!document.querySelector('link[rel="manifest"]')){
+      var lm = document.createElement("link"); lm.rel = "manifest"; lm.href = "manifest.webmanifest"; document.head.appendChild(lm);
+      var li = document.createElement("link"); li.rel = "apple-touch-icon"; li.href = "icons/icon-180.png"; document.head.appendChild(li);
+      var lf = document.createElement("link"); lf.rel = "icon"; lf.href = "icons/icon-192.png"; document.head.appendChild(lf);
+    }
     if("serviceWorker" in navigator){
-      window.addEventListener("load", function(){ try{ navigator.serviceWorker.register("sw.js").catch(function(){}); }catch(e){} });
+      /* Обновление без «открыть дважды»: новая версия скачивается в фоне, и как только она готова —
+         игра перезагружается сама, но только на главном экране (не посреди задания или сцены).
+         Прогресс хранится отдельно от файлов игры (localStorage) и при обновлении не трогается. */
+      var hadController = !!navigator.serviceWorker.controller, swReg = null;
+      window.__updateReady = false;
+      navigator.serviceWorker.addEventListener("controllerchange", function(){
+        if(!hadController){ hadController = true; return; }       /* первая установка — перезагружать незачем */
+        window.__updateReady = true;
+        tryApplyUpdate();
+      });
+      window.addEventListener("load", function(){
+        try{ navigator.serviceWorker.register("sw.js").then(function(r){ swReg = r; }).catch(function(){}); }catch(e){}
+      });
+      /* приложение с экрана «Домой» может неделями висеть в фоне — проверяем обновление при каждом возвращении */
+      document.addEventListener("visibilitychange", function(){
+        if(document.visibilityState === "visible" && swReg && swReg.update){ try{ swReg.update(); }catch(e){} }
+      });
     }
   }
+
+  function tryApplyUpdate(){
+    if(!window.__updateReady) return;
+    var sceneOpen = !$("scene").classList.contains("hidden");
+    var sheetOpen = !!document.querySelector(".sheet:not(.hidden)");
+    if(state.screen !== "start" || sceneOpen || sheetOpen || speakerOn) return;   /* применим, когда вернёмся на главный */
+    window.__updateReady = false;
+    try{ sessionStorage.setItem("schet-kosmos-updated", "1"); }catch(e){}
+    location.reload();
+  }
+  window.tryApplyUpdate = tryApplyUpdate;
+  /* после обновления — короткая подсказка с номером новой версии */
+  (function versionNote(){
+    var key = "schet-kosmos-version", was = null;
+    try{ was = localStorage.getItem(key); localStorage.setItem(key, APP_VERSION); }catch(e){}
+    if(was && was !== APP_VERSION){
+      var n = document.createElement("div"); n.className = "updToast"; n.textContent = "Игра обновлена до версии " + APP_VERSION + ". Весь прогресс на месте.";
+      document.body.appendChild(n);
+      setTimeout(function(){ n.classList.add("go"); }, 50);
+      setTimeout(function(){ n.classList.remove("go"); setTimeout(function(){ n.remove(); }, 600); }, 5000);
+    }
+  })();
 
   /* только для автоматических проверок генераторов */
   window.__kosmos = { makeTask: makeTask, buildOptions: buildOptions, LEVELS: LEVELS, settings: settings, makeQuiz: makeQuiz,
