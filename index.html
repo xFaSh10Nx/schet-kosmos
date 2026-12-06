@@ -1155,7 +1155,7 @@
     </div>
 
     <div class="opt">
-      <div><div class="lbl">Ударения в названиях</div><div class="dsc">Подсказывает голосу ударения в редких словах: Цере́ра, Де́ймос, И́о. Нажмите «Проверить»: если ударения неправильные или слова «рвутся», выключите.</div></div>
+      <div><div class="lbl">Ударения в названиях (для синтезатора)</div><div class="dsc">Только для голоса синтезатора: подсказывает ему ударения в редких словах — Цере́ра, Де́ймос, И́о. На записанный голос Siri не влияет. Нажмите «Проверить»: если ударения неправильные или слова «рвутся», выключите.</div></div>
       <div class="ctl">
         <label class="switch"><input type="checkbox" id="optStress" checked><b aria-hidden="true"></b></label>
         <button class="btn ghost small" id="stressTest" type="button">▶ Проверить</button>
@@ -4801,17 +4801,28 @@
     }
     if(item.clip){
       var ctx = audio();
-      if(ctx){
+      if(ctx && !ctx.__broken){
         watch = setTimeout(next, 30000);
         clipBuffer(item.clip, ctx, item).then(function(buf){
+          return ensureRunning(actx || ctx).then(function(ok){ return ok ? buf : Promise.reject("audio"); });
+        }).then(function(buf){
           if(gen !== speechGen || advanced) return;
+          ctx = actx || ctx;
           var src = ctx.createBufferSource();
           buf = tunedBuffer(item.clip, buf, ctx);
           src.buffer = buf; src.playbackRate.value = clipPitch(); src.connect(ctx.destination);
           src.onended = function(){ if(clipNow === src) clipNow = null; next(); };
           clipNow = src;
+          var t0 = ctx.currentTime;
           src.start(0);
           clearTimeout(watch); watch = setTimeout(next, buf.duration / clipPitch() * 1000 + 3000);
+          /* проверка, что звук действительно идёт: на iPhone контекст бывает «running», но время в нём стоит */
+          setTimeout(function(){
+            if(clipNow !== src || gen !== speechGen || advanced) return;
+            if(ctx.currentTime - t0 < 0.15){
+              ctx.__broken = true; stopClip(); clearTimeout(watch); speakTts();
+            }
+          }, 450);
         }, function(){ if(gen !== speechGen || advanced) return; clearTimeout(watch); speakTts(); });
         return;
       }
@@ -4827,7 +4838,7 @@
       u.lang = (v && v.lang) || "ru-RU";
       u.pitch = voicePref.pitch || 1.0; u.rate = voicePref.rate || 1.25; u.volume = 1;
       u.onstart = function(){ started = true; };
-      u.onend = next;
+      u.onend = function(){ try{ if(actx && actx.state !== "running" && actx.state !== "closed") actx.resume(); }catch(e){} next(); };
       u.onerror = next;
       return u;
     }
@@ -4911,7 +4922,7 @@
   }
   function unlockAudio(){
     try{ if(navigator.audioSession && navigator.audioSession.type !== "playback") navigator.audioSession.type = "playback"; }catch(e){}
-    if(!speechUnlocked && window.speechSynthesis && window.SpeechSynthesisUtterance && !speakerOn){
+    if(!speechUnlocked && !clipsReady() && window.speechSynthesis && window.SpeechSynthesisUtterance && !speakerOn){
       speechUnlocked = true;
       try{ var u = new SpeechSynthesisUtterance(" "); u.volume = 0; u.lang = "ru-RU"; window.speechSynthesis.speak(u); }catch(e){}
     }
@@ -4920,6 +4931,10 @@
       try{ var el = document.createElement("audio"); el.setAttribute("playsinline", ""); el.src = silentWav(); el.volume = 0.01; var pr = el.play(); if(pr && pr.catch) pr.catch(function(){ mediaUnlocked = false; }); }catch(e){ mediaUnlocked = false; }
     }
     if(settings.sound){
+      if(actx && (actx.__broken || (actx.state !== "running" && actx.state !== "closed" && actx.__unlocked)) && !speakerOn){
+        /* звук «завис» после синтезатора: касание — единственный момент, когда можно запустить новый */
+        try{ newCtx(); }catch(e){}
+      }
       var ctx = audio();
       if(ctx && !ctx.__unlocked){
         try{ var b = ctx.createBuffer(1, 1, 22050), s = ctx.createBufferSource(); s.buffer = b; s.connect(ctx.destination); (s.start || s.noteOn).call(s, 0); ctx.__unlocked = true; }catch(e){}
@@ -4928,13 +4943,32 @@
   }
   ["touchend", "click", "keydown"].forEach(function(ev){ document.addEventListener(ev, unlockAudio, true); });
 
+  /* На iPhone/iPad синтезатор речи забирает звук, и AudioContext переходит в состояние «interrupted»
+     (или «suspended») и сам не возвращается. Поэтому: пробуем resume при каждом обращении, а при касании
+     экрана, если звук так и не ожил, создаём новый AudioContext (новый можно запустить только из касания). */
+  function newCtx(){
+    var AC = window.AudioContext || window.webkitAudioContext; if(!AC) return null;
+    try{ if(actx && actx.close && actx.state !== "closed") actx.close(); }catch(e){}
+    actx = new AC();
+    return actx;
+  }
   function audio(){
     if(!settings.sound) return null;
     try{
-      if(!actx){ var AC = window.AudioContext || window.webkitAudioContext; if(!AC) return null; actx = new AC(); }
-      if(actx.state === "suspended" && actx.resume) actx.resume();
+      if(!actx || actx.state === "closed"){ if(!newCtx()) return null; }
+      if(actx.state !== "running" && actx.resume){ var p = actx.resume(); if(p && p.catch) p.catch(function(){}); }
       return actx;
     } catch(e){ return null; }
+  }
+  /* ждём, пока звук оживёт (не дольше 600 мс) */
+  function ensureRunning(ctx){
+    if(ctx.state === "running") return Promise.resolve(true);
+    return new Promise(function(res){
+      var done = false;
+      function fin(){ if(done) return; done = true; res(ctx.state === "running"); }
+      setTimeout(fin, 600);
+      try{ var p = ctx.resume(); if(p && p.then) p.then(fin, function(){}); }catch(e){ fin(); }
+    });
   }
   function tone(freq, start, dur, type, vol){
     var ctx = audio();
@@ -5230,7 +5264,7 @@
   $("optRate").addEventListener("input", function(){ voicePref.rate = Number(this.value); writeJSON(VOICE_KEY, voicePref); syncVoiceSliders(); });
   $("voiceTest").addEventListener("click", function(){
     if(speakerOn){ stopAllSpeech(); return; }
-    speakAll("Привет" + withName(", ") + "! Меня зовут Аня. Полетели к планетам!");
+    speakAll("Привет" + withName(", ") + "! Меня зовут Аня. Полетели к планетам!", { tts:true });
   });
   $("unknownBtn").addEventListener("click", skipUnknown);
   $("optPlanet").addEventListener("change", function(){
