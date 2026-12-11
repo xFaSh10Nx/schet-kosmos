@@ -1,15 +1,20 @@
-/* Космоматика 5.10. Старый адрес, кэш и ключи прогресса совместимы с 5.9.7.
+/* Космоматика 5.11.1. Прежние адрес и ключи прогресса сохранены.
    При смене записей убрать повторное использование предыдущей озвучки. */
-var CACHE = "schet-kosmos-v22";
-var VOICE_SOURCE = "schet-kosmos-v21";
+var CACHE = "schet-kosmos-v24";
+var VOICE_SOURCES = ["schet-kosmos-v23", "schet-kosmos-v22"];
 var FILES = ["index.html", "manifest.webmanifest", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "apple-touch-icon.png"];
 
 function cacheVoice(c, f){
   var req = new Request(f, { cache:"reload" });
-  return caches.match(req, { cacheName:VOICE_SOURCE, ignoreSearch:true }).then(function(hit){
-    if(hit && hit.ok && hit.status === 200) return c.put(req, hit);
-    return c.add(req);
-  });
+  // В обеих предыдущих сборках были те же записи. Обновление доступно с любой из них.
+  function reuse(index){
+    if(index >= VOICE_SOURCES.length) return c.add(req);
+    return caches.match(req, { cacheName:VOICE_SOURCES[index], ignoreSearch:true }).then(function(hit){
+      if(hit && hit.ok && hit.status === 200) return c.put(req, hit);
+      return reuse(index + 1);
+    });
+  }
+  return reuse(0);
 }
 self.addEventListener("install", function(e){
   e.waitUntil(caches.open(CACHE).then(function(c){
