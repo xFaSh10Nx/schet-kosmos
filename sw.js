@@ -3,7 +3,7 @@
    Страница игры: сначала сеть (если есть интернет — сразу свежая версия), без сети — из кэша.
    Голос: из кэша, заново скачивается только когда меняется номер версии кэша.
    Прогресс ребёнка хранится не здесь (localStorage) и при обновлении не трогается. */
-var CACHE = "schet-kosmos-v20";
+var CACHE = "schet-kosmos-v21";
 var FILES = ["./", "index.html", "manifest.webmanifest", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "apple-touch-icon.png"];
 
 self.addEventListener("install", function(e){

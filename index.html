@@ -1259,7 +1259,7 @@
 
 <script>
   /* номер версии — виден внизу настроек; при каждой выдаче менять */
-  var APP_VERSION = "5.9.6", APP_DATE = "06.12.2026";
+  var APP_VERSION = "5.9.7", APP_DATE = "11.12.2026";
 (function(){
   "use strict";
 
@@ -2818,7 +2818,7 @@
   }
   /* =========== состояние =========== */
   var state = { screen:"start", level:1, pendingLevel:1, queue:[], index:0, earned:0, maxPoints:0,
-                attempts:0, results:[], locked:false, startedAt:0, elapsedBefore:0, timerId:null, input:"",
+                attempts:0, firstWrong:null, taskEpoch:0, results:[], locked:false, startedAt:0, elapsedBefore:0, timerId:null, input:"",
                 typed:"", typedTimer:null, quiz:false, taskT0:0, playMs:0, colDigits:[], local:{} };
 
   var SCREENS = ["startScreen","gameScreen","hangarScreen"];
@@ -2846,7 +2846,7 @@
     var rb = $("resumeBtn");
     if(ses){
       rb.classList.remove("hidden");
-      rb.textContent = "▶ Продолжить: " + (ses.quiz ? "викторина" : planetById(ses.level).name) + ", задание " + (ses.index + 1) + " из " + ses.queue.length;
+      rb.textContent = "▶ Продолжить: " + (ses.quiz ? "викторина" : planetById(ses.level).name) + (ses.index === ses.queue.length ? ", итог серии" : ", задание " + (ses.index + 1) + " из " + ses.queue.length);
       $("startBtn").classList.add("ghost");
     } else { rb.classList.add("hidden"); $("startBtn").classList.remove("ghost"); }
     $("walletStart").textContent = "⭐ " + fmtNum(progress.wallet);
@@ -2948,8 +2948,8 @@
   }
   /* работа над ошибками: виды, в которых были ошибки, возвращаются в начало следующих серий */
   function redoSubs(level){
-    var r = progress.redo[level] || {};
-    return Object.keys(r).filter(function(k){ return r[k] > 0; }).sort(function(x, y){ return r[y] - r[x]; }).slice(0, 3);
+    var r = progress.redo[level] || {}, unknown = unknownSubs(level);
+    return Object.keys(r).filter(function(k){ return r[k] > 0 && unknown.indexOf(k) < 0; }).sort(function(x, y){ return r[y] - r[x]; }).slice(0, 3);
   }
   function makeQueue(level){
     if(Object.keys(progress.seen).length > 4000) progress.seen = {};
@@ -2958,7 +2958,7 @@
     var n = seriesLength(), q = [], subs = redoSubs(level).filter(function(s){ return unk.indexOf(s) < 0; }), slots = [1, 4, 7];
     for(var i=0;i<n;i++){
       var si = slots.indexOf(i), t;
-      if(si !== -1 && subs[si]){ t = freshTask(level, subs[si]); t.again = true; }
+      if(si !== -1 && subs[si]){ t = freshTask(level, subs[si]); if(t.sub === subs[si]) t.again = true; }
       else t = freshTask(level, null);
       q.push(t);
     }
@@ -3105,11 +3105,13 @@
     }
   }
 
-  function renderTask(){
+  function renderTask(firstWrong){
     var t = state.queue[state.index];
     if(!t) return;
     state.locked = false;
-    state.attempts = 0;
+    state.attempts = firstWrong != null ? 1 : 0;
+    state.firstWrong = firstWrong != null ? String(firstWrong) : null;
+    state.taskEpoch++;
     state.input = "";
     state.colDigits = [];
     state.taskT0 = Date.now();
@@ -3191,6 +3193,12 @@
       setPadDisabled(false);
       setAnswerBox("");
     }
+    if(state.attempts){
+      var old = t.mode === "pick" ? [].slice.call(stars.children).filter(function(b){ return b.getAttribute("data-v") === state.firstWrong; })[0]
+        : (t.mode === "find" ? [].slice.call(steps.children).filter(function(b){ return "строчка " + (Number(b.getAttribute("data-i")) + 1) === state.firstWrong; })[0] : null);
+      if(old){ markBad(old); old.disabled = true; }
+      retryFeedback(t, "Продолжим. Ещё одна попытка!");
+    }
     renderProgress();
     fitProblem();
     if(finePointer){
@@ -3208,13 +3216,12 @@
   function enabledCount(sel){ return document.querySelectorAll(sel + " button:not([disabled])").length; }
 
   function nextTask(delay){
-    var idx = state.index;
+    var idx = state.index, epoch = state.taskEpoch;
     setTimeout(function(){
-      if(state.screen !== "game" || state.index !== idx) return;
+      if(state.screen !== "game" || state.index !== idx || state.taskEpoch !== epoch) return;
       state.index++;
-      saveSession();
       if(state.index >= state.queue.length) finish();
-      else renderTask();
+      else { renderTask(); saveSession(); }
     }, delay);
   }
 
@@ -3263,10 +3270,13 @@
       var s = progress.stats[key] || (progress.stats[key] = { n:0, first:0, second:0, miss:0 });
       s.n++; if(pts === 1) s.first++; else if(pts > 0) s.second++; else s.miss++;
       var r = progress.redo[t.level] || (progress.redo[t.level] = {});
-      if(pts === 0) r[t.sub] = Math.min(3, (r[t.sub] || 0) + 1);
-      else if(pts === 1 && r[t.sub]){ r[t.sub]--; if(r[t.sub] <= 0) delete r[t.sub]; }
+      if(pts < 1) r[t.sub] = Math.min(3, (r[t.sub] || 0) + 1);
+      else if(pts === 1 && t.again && r[t.sub]){ r[t.sub]--; if(r[t.sub] <= 0) delete r[t.sub]; }
       if(pts < 1){
-        progress.mistakes.unshift({ d: today(), lv: t.level, sub: t.sub, text: plainTask(t), given: String(given == null ? "" : given), right: t.mode === "find" ? t.truth : String(t.res), pts: pts });
+        var first = state.firstWrong != null ? state.firstWrong : String(given == null ? "" : given);
+        progress.mistakes.unshift({ d: today(), lv: t.level, sub: t.sub, text: plainTask(t), given: first,
+          firstGiven: first, secondGiven: state.attempts > 0 ? String(given == null ? "" : given) : null,
+          right: t.mode === "find" ? "строчка " + (t.wrongIndex + 1) + ": " + t.truth : String(t.res), pts: pts });
         if(progress.mistakes.length > 25) progress.mistakes.length = 25;
       }
     }
@@ -3275,6 +3285,27 @@
     saveProgress();
   }
 
+  /* Повторяем после любой ошибки, не меняя длину серии и не вытесняя назначенные повторения. */
+  function scheduleRetry(t){
+    if(t.quiz || t.retry || unknownSubs(t.level).indexOf(t.sub) >= 0) return;
+    var j, slots = [], key = seenKey(t);
+    for(j=state.index+3;j<state.queue.length;j++) slots.push(j);
+    if(state.index+2<state.queue.length) slots.push(state.index+2);
+    for(var i=0;i<slots.length;i++){
+      j = slots[i];
+      if(state.queue[j].again || state.queue[j].retry) continue;
+      var nt, nk;
+      for(var a=0;a<150;a++){
+        nt = makeTask(t.level, t.sub); nk = seenKey(nt);
+        if(nt.sub !== t.sub || nk === key || state.local[nk] || state.queue.some(function(q){ return seenKey(q) === nk; })) continue;
+        if(progress.seen[nk] && a < 100) continue;
+        nt = prepare(nt); nt.retry = true;
+        state.local[nk] = 1; progress.seen[nk] = 1;
+        state.queue[j] = nt; saveProgress(); return;
+      }
+      return; /* малый банк заданий: лучше оставить повторение на следующую серию */
+    }
+  }
   function finishTaskRight(t, el, given){
     var pts = state.attempts === 0 ? 1 : secondTryPoints(t);
     lockTask();
@@ -3283,6 +3314,8 @@
     state.earned += pts;
     state.results.push({ level:t.level, points:pts });
     recordResult(t, pts, given);
+    if(pts < 1) scheduleRetry(t);
+    saveSession();
     updateScore(true);
     renderRewards();
     var fb = $("feedback");
@@ -3298,13 +3331,7 @@
     state.results.push({ level:t.level, points:0 });
     recordResult(t, 0, given);
     renderRewards();
-    /* похожее задание вернётся через три шага */
-    if(!t.quiz && !t.retry){
-      var j = state.index + 3;
-      if(j < state.queue.length && !state.queue[j].again && !state.queue[j].retry){
-        var nt = freshTask(t.level, t.sub); nt.retry = true; state.queue[j] = nt;
-      }
-    }
+    scheduleRetry(t);
     saveSession();
     if(t.mode === "column"){
       state.colDigits = String(t.res).split("").reverse();
@@ -3327,15 +3354,20 @@
     if(finePointer) $("nextBtn").focus({ preventScroll:true });
     sfxErr();
   }
-  function tryAgain(t, msg){
-    state.attempts = 1;
+  function retryFeedback(t, msg){
     var fb = $("feedback");
     fb.className = "feedback warn";
     fb.innerHTML = '<div class="big">' + msg + '</div><div class="hint">Подсказка: ' + esc(t.hint) + '</div>';
+  }
+  function tryAgain(t, msg, given){
+    state.attempts = 1;
+    state.firstWrong = String(given);
+    retryFeedback(t, msg);
     sfxErr();
     state.input = ""; state.colDigits = [];
     if(t.mode === "entry") setAnswerBox("");
     if(t.mode === "column") renderColumnBoxes();
+    saveSession();
   }
 
   function answerPick(btn, val){
@@ -3346,7 +3378,7 @@
     markBad(btn);
     btn.disabled = true;
     if(state.attempts === 0 && enabledCount("#answerStars") > 1){
-      tryAgain(t, "Мимо! Попробуй ещё раз.");
+      tryAgain(t, "Мимо! Попробуй ещё раз.", val);
     } else {
       markGood(document.querySelector('#answerStars .starbtn[data-v="' + String(t.res).replace(/"/g, '\\"') + '"]'));
       finishTaskWrong(t, String(t.res), val);
@@ -3360,7 +3392,7 @@
     markBad(el);
     el.disabled = true;
     if(state.attempts === 0 && enabledCount("#steps") > 1){
-      tryAgain(t, "Эта строчка верная. Проверь другие.");
+      tryAgain(t, "Эта строчка верная. Проверь другие.", "строчка " + (i + 1));
     } else {
       var w = document.querySelector('#steps .step[data-i="' + t.wrongIndex + '"]');
       if(w){ w.classList.add("reveal"); markBad(w); }
@@ -3409,7 +3441,7 @@
     }
     var val = parseInt(raw, 10);
     if(val === t.res) finishTaskRight(t, null, val);
-    else if(state.attempts === 0) tryAgain(t, "Пока не то. Ещё одна попытка!");
+    else if(state.attempts === 0) tryAgain(t, "Пока не то. Ещё одна попытка!", val);
     else finishTaskWrong(t, String(t.res), val);
   }
 
@@ -3503,12 +3535,19 @@
   function saveSession(){
     if(!state.queue.length) return;
     if(state.index >= state.queue.length){ removeKey(SESSION_KEY); return; }
-    writeJSON(SESSION_KEY, { level: state.level, quiz: state.quiz, queue: state.queue, index: state.index, earned: state.earned,
-                             maxPoints: state.maxPoints, results: state.results, elapsed: elapsedMs(), date: today(), skips: state.skips || 0 });
+    /* Ответ уже учтён в прогрессе: после выхода не засчитываем его повторно. */
+    var completed = state.locked && state.results.length === state.index + 1;
+    var index = state.index + (completed ? 1 : 0);
+    writeJSON(SESSION_KEY, { level: state.level, quiz: state.quiz, queue: state.queue, index: index, earned: state.earned,
+                             maxPoints: state.maxPoints, results: state.results, elapsed: elapsedMs(), date: today(), skips: state.skips || 0,
+                             firstWrong: completed ? null : state.firstWrong, pendingFinish: index === state.queue.length });
   }
   function loadSession(){
     var s = readJSON(SESSION_KEY, null);
-    if(!s || !Array.isArray(s.queue) || !s.queue.length || typeof s.index !== "number" || s.index >= s.queue.length) return null;
+    if(!s || !Array.isArray(s.queue) || !s.queue.length || typeof s.index !== "number" || s.index < 0 || s.index > s.queue.length) return null;
+    /* 5.9.6 могла сохранить уже учтённую ошибку на текущем индексе. */
+    if(s.index < s.queue.length && Array.isArray(s.results) && s.results.length === s.index + 1){ s.index++; s.firstWrong = null; s.pendingFinish = s.index === s.queue.length; }
+    if(s.index === s.queue.length && !s.pendingFinish) return null;
     return s;
   }
   function clearSession(){ removeKey(SESSION_KEY); }
@@ -3518,11 +3557,15 @@
     state.quiz = !!s.quiz; state.level = s.level; state.pendingLevel = s.level;
     state.queue = s.queue; state.index = s.index; state.earned = s.earned; state.maxPoints = s.maxPoints;
     state.results = s.results || []; state.elapsedBefore = s.elapsed || 0; state.local = {}; state.skips = s.skips || 0;
+    state.queue.forEach(function(t){ state.local[seenKey(t)] = 1; });
     if(state.quiz) $("planetStat").innerHTML = '<span class="planetChip"><span class="quizIcon" aria-hidden="true">❓</span><span class="pname">Викторина</span></span>';
     else setPlanetHud(state.level);
     show("gameScreen");
     startTimer();
-    updateScore(); renderRewards(); renderTask();
+    updateScore(); renderRewards();
+    if(state.index === state.queue.length){ finish(); return; }
+    renderTask(s.firstWrong);
+    saveSession();
   }
 
   /* =========== режим тестировщика: панель под заданием =========== */
@@ -3585,8 +3628,8 @@
         state.queue[i] = nt;
       }
     }
-    saveSession();
     renderTask();
+    saveSession();
     var fb = $("feedback");
     fb.className = "feedback info";
     fb.innerHTML = '<div class="big">Хорошо, пропустим — это не ошибка.</div><div class="hint">Вот другое задание.' +
@@ -3809,7 +3852,7 @@
     days.forEach(function(d){ totN += progress.days[d].n; totF += progress.days[d].first; totMs += progress.days[d].ms; });
     var h = '<div class="rsum">' +
       '<div><b>' + days.length + '</b><span>' + plural(days.length, "день", "дня", "дней") + ' занятий</span></div>' +
-      '<div><b>' + totN + '</b><span>заданий решено</span></div>' +
+      '<div><b>' + totN + '</b><span>заданий выполнено</span></div>' +
       '<div><b>' + pct(totF, totN) + '%</b><span>верно с первой попытки</span></div>' +
       '<div><b>' + fmtMin(totMs) + '</b><span>всего за заданиями</span></div></div>';
     /* последние 14 дней */
@@ -3839,7 +3882,7 @@
     h += '<h2>Что получается, а что нет</h2>';
     if(!rows.length) h += '<p class="note">Пока нет данных — они появятся после первых заданий.</p>';
     else {
-      h += '<table class="rtab"><thead><tr><th>Вид заданий</th><th>Всего</th><th>С первой</th><th>Со второй</th><th>Ошибок</th></tr></thead><tbody>';
+      h += '<table class="rtab"><thead><tr><th>Вид заданий</th><th>Всего</th><th>С первой</th><th>Со второй</th><th>Не решено</th></tr></thead><tbody>';
       rows.forEach(function(r){
         var weak = r.s.n >= 5 && r.p < 60;
         h += '<tr' + (weak ? ' class="weak"' : "") + '><td>' + esc(SUB_NAMES[r.sub] || r.sub) + ' <small>' + esc(planetById(r.lv).name) + '</small>' + (weak ? ' <em>нужно повторить</em>' : "") + '</td><td>' + r.s.n + '</td><td>' + r.p + '%</td><td>' + r.s.second + '</td><td>' + r.s.miss + '</td></tr>';
@@ -3867,7 +3910,9 @@
       h += '<ul class="rmist">';
       progress.mistakes.slice(0, 12).forEach(function(m){
         h += '<li><span class="rd">' + esc(m.d.slice(8) + "." + m.d.slice(5, 7)) + ' · ' + esc(planetById(m.lv).name) + '</span>' + esc(m.text) +
-             '<br><span class="rg">Ответ: ' + esc(m.given || "—") + '</span> <span class="rr">Верно: ' + esc(m.right) + '</span>' + (m.pts > 0 ? ' <span class="rd">(со второй попытки)</span>' : "") + '</li>';
+              '<br><span class="rg">' + (m.firstGiven != null ? "Первая попытка: " : "Ответ (старая запись): ") + esc(m.firstGiven != null ? m.firstGiven : (m.given || "—")) + '</span>' +
+             (m.secondGiven != null ? ' <span class="rd">Вторая попытка: ' + esc(m.secondGiven) + '</span>' : '') +
+             ' <span class="rr">Верно: ' + esc(m.right) + '</span>' + (m.pts > 0 ? ' <span class="rd">(решено со второй попытки)</span>' : "") + '</li>';
       });
       h += '</ul>';
     }
