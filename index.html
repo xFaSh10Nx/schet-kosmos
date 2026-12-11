@@ -7,13 +7,12 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Счёт-космос">
+<meta name="apple-mobile-web-app-title" content="Космоматика">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
-
-<title>Счёт-космос — тренажёр счёта для 2 класса</title>
-<meta name="description" content="Игра-тренажёр счёта для 2 класса: пропущенное число, проверка чужого решения, примеры в два действия, задачи в одно действие, закономерности.">
+<title>Космоматика — Космические приключения с Аней</title>
+<meta name="description" content="Космические приключения с Аней. Математика для второго класса в игре с полётами к планетам.">
 <style>
   /* =========================================================
      Адаптивность: все размеры — в rem. Корневой шрифт растёт
@@ -62,8 +61,18 @@
     min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;
   }
   .top{display:flex;align-items:center;gap:.6rem;margin-bottom:.6rem}
-  .brand{font-weight:800;font-size:1.2rem;display:flex;align-items:center;gap:.5rem}
-  .brand span{font-size:1.35rem}
+  .brand{font-size:1.65rem;font-weight:900;letter-spacing:-.035em;display:inline-flex;line-height:1.15;white-space:nowrap;color:#90dcff}
+  .brand .math{color:var(--accent2)}
+  .brand .orbit{position:relative;display:inline-block;margin:0 .08em;color:#a4e6ff}
+  .brand .orbit::after{content:"";position:absolute;left:-28%;right:-28%;top:47%;height:.15em;
+    border:.06em solid #ffdc89;border-top-color:transparent;transform:rotate(-26deg);border-radius:50%;pointer-events:none}
+  #startTitle{color:var(--ink);overflow-wrap:anywhere}
+  @media(max-width:480px){
+    .top{gap:.35rem}
+    .brand{font-size:clamp(1rem,5.6vw,1.55rem)}
+    #startScreen #startBtn{font-size:1.1rem;padding-inline:.45rem}
+  }
+  @media(max-width:350px){.brand{font-size:.96rem}.top{gap:.2rem}}
   .spacer{flex:1}
   .iconbtn{
     border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--ink);
@@ -919,7 +928,7 @@
 
 <div class="wrap">
   <header class="top">
-    <div class="brand"><span aria-hidden="true">🚀</span> Счёт-космос</div>
+    <div class="brand" role="img" aria-label="Космоматика"><span>Косм<span class="orbit">о</span></span><span class="math">матика</span></div>
     <div class="spacer"></div>
     <button class="iconbtn hidden" id="homeBtn" type="button" aria-label="Выйти в меню" title="В меню">🏠</button>
     <button class="iconbtn" id="soundBtn" type="button" aria-label="Звук включён. Выключить" title="Звук">🔊</button>
@@ -944,9 +953,9 @@
         <g id="heroGirl" transform="translate(560 150) scale(.62)"><use href="#i-girl"/></g>
       </svg>
     </div>
-    <h1 id="startTitle">Полёт к планетам начинается!</h1>
+    <h1>Космические приключения с Аней</h1>
     <div class="leadRow">
-      <p class="lead" id="startLead">Аня хочет облететь все планеты Солнечной системы. Топливо для ракеты даёт каждое верно решённое задание. Поможешь ей?</p>
+      <p class="lead"><strong id="startTitle"></strong><span id="startLead">Аня хочет облететь все планеты Солнечной системы. Топливо для ракеты даёт каждое верно решённое задание. Поможешь ей?</span></p>
       <div class="testerBadge hidden" id="testerBadge">🛠 Режим тестировщика</div>
       <button class="speakBtn" type="button" data-say-for="startLead" aria-label="Прослушать текст" aria-pressed="false" title="Прослушать">🔊</button>
     </div>
@@ -956,7 +965,7 @@
     </form>
     <div class="startBtns">
       <button class="btn gold hidden" id="resumeBtn" type="button">▶ Продолжить</button>
-      <button class="btn" id="startBtn" type="button">Летим!</button>
+      <button class="btn" id="startBtn" type="button">Три, два, один… Летим!</button>
       <button class="btn ghost" id="hangarBtn" type="button">🚀 Ангар <span class="wallet" id="walletStart">⭐ 0</span></button>
     </div>
     <div class="levels" id="levelList"></div>
@@ -1259,7 +1268,7 @@
 
 <script>
   /* номер версии — виден внизу настроек; при каждой выдаче менять */
-  var APP_VERSION = "5.9.7", APP_DATE = "11.12.2026";
+  var APP_VERSION = "5.10", APP_DATE = "12.12.2026";
 (function(){
   "use strict";
 
@@ -1299,12 +1308,12 @@
 
   /* ---------- прогресс ---------- */
   function freshProgress(){
-    return { v:3, reached:1, best:{}, last:{}, series:{}, intro:false, facts:{}, seen:{}, tier:{}, redo:{},
+    return { v:3, reached:1, best:{}, last:{}, series:{}, intro:false, facts:{}, seen:{}, tier:{}, redo:{}, reviews:{},
              stats:{}, days:{}, mistakes:[], wallet:0, earnedTotal:0, owned:{}, look:{}, name:"", unknown:{}, skipped:{}, passed:{}, declined:false };
   }
   var storedProgress = readJSON(PROGRESS_KEY, {});
   var progress = Object.assign(freshProgress(), storedProgress);
-  ["best","last","series","facts","seen","tier","redo","stats","days","owned","look","unknown","skipped","passed"].forEach(function(k){
+  ["best","last","series","facts","seen","tier","redo","reviews","stats","days","owned","look","unknown","skipped","passed"].forEach(function(k){
     if(!progress[k] || typeof progress[k] !== "object" || Array.isArray(progress[k])) progress[k] = {};
   });
   if(!Array.isArray(progress.mistakes)) progress.mistakes = [];
@@ -2840,7 +2849,7 @@
   /* ---------- стартовый экран ---------- */
   function renderStart(){
     var nm = playerName();
-    $("startTitle").textContent = nm ? "Полёт к планетам начинается, " + nm + "!" : "Полёт к планетам начинается!";
+    $("startTitle").textContent = nm ? "Привет, " + nm + "! " : "";
     $("nameForm").classList.toggle("hidden", !!nm);
     var ses = loadSession();
     var rb = $("resumeBtn");
@@ -2903,9 +2912,25 @@
   }
 
   /* =========== серия заданий =========== */
+  /* В списке выданных примеров не нужен весь рисунок. Короткие ключи сохраняем
+     как в 5.9.7. Отпечаток служит только для подбора разнообразных примеров. */
+  function compactSeen(key){
+    if(key.length <= 160) return key;
+    var h = 2166136261, g = 5381;
+    for(var i=0;i<key.length;i++){
+      var ch = key.charCodeAt(i);
+      h = Math.imul(h ^ ch, 16777619);
+      g = Math.imul(g, 33) ^ ch;
+    }
+    return key.split("|", 1)[0] + "|#" + key.length + ":" + (h >>> 0).toString(36) + ":" + (g >>> 0).toString(36);
+  }
+  Object.keys(progress.seen).forEach(function(old){
+    var k = compactSeen(old);
+    if(k !== old){ progress.seen[k] = 1; delete progress.seen[old]; }
+  });
   function seenKey(t){
     var body = t.mode === "find" ? t.shown.join("|") : (t.mode === "column" ? t.a + t.op + t.b : (t.story || String(t.text || "") + "|" + t.res));
-    return t.level + "|" + body;
+    return compactSeen(t.level + "|" + body);
   }
   function prepare(t){
     if(!t.mode) t.mode = "pick";
@@ -2918,7 +2943,7 @@
     story:["st-sum","st-rem","st-more","st-less","st-cmp","st-part","st-was","st-taken","st2"], pattern:["pat"],
     mult:["mul-groups","mul-sum","mul-table","div"], logic: LOGIC_SUBS };
   var UNKNOWN_DAYS = 21, SKIP_LIMIT = 3;
-  function daysSince(iso){ var d = new Date(iso + "T00:00:00"); return isNaN(d) ? 999 : Math.floor((Date.now() - d.getTime()) / 86400000); }
+  function daysSince(iso){ var n = dayNumber(iso); return isFinite(n) ? dayNumber(today()) - n : 999; }
   function unknownSubs(level){
     var out = [];
     Object.keys(progress.unknown).forEach(function(k){
@@ -2929,37 +2954,51 @@
     return out;
   }
   function knownSubsLeft(level){
-    var all = KIND_SUBS[planetById(level).kind] || [], avoid = unknownSubs(level);
+    var all = availableSubs(level), avoid = unknownSubs(level);
     return all.filter(function(s){ return avoid.indexOf(s) < 0; });
   }
   function freshTask(level, want){
-    var t = null, key = "", avoid = want ? [] : unknownSubs(level);
-    if(avoid.length && !knownSubsLeft(level).length) avoid = [];
+    var t, key, candidate, fallback, known = knownSubsLeft(level);
+    if(!known.length) known = availableSubs(level);
+    if(known.indexOf(want) < 0) want = null;
     for(var a=0;a<150;a++){
-      t = makeTask(level, want);
-      if(avoid.indexOf(t.sub) >= 0 && a < 120) continue;
-      key = seenKey(t);
+      candidate = makeTask(level, want || (a > 18 ? pick(known) : null));
+      if(known.indexOf(candidate.sub) < 0 || (want && candidate.sub !== want)) continue;
+      key = seenKey(candidate);
+      if(!fallback) fallback = candidate;
       if(state.local[key]) continue;
+      t = candidate;
       if(!progress.seen[key] || a > 100) break;
     }
+    t = t || fallback || makeTask(level, known[0]);
+    key = seenKey(t);
     state.local[key] = 1;
     progress.seen[key] = 1;
     return prepare(t);
   }
-  /* работа над ошибками: виды, в которых были ошибки, возвращаются в начало следующих серий */
   function redoSubs(level){
-    var r = progress.redo[level] || {}, unknown = unknownSubs(level);
-    return Object.keys(r).filter(function(k){ return r[k] > 0 && unknown.indexOf(k) < 0; }).sort(function(x, y){ return r[y] - r[x]; }).slice(0, 3);
+    var r = progress.redo[level] || {}, known = knownSubsLeft(level);
+    return Object.keys(r).filter(function(k){ return r[k] > 0 && known.indexOf(k) >= 0; })
+      .sort(function(x, y){ return r[y] - r[x]; });
   }
   function makeQueue(level){
     if(Object.keys(progress.seen).length > 4000) progress.seen = {};
     state.local = {};
-    var unk = unknownSubs(level);
-    var n = seriesLength(), q = [], subs = redoSubs(level).filter(function(s){ return unk.indexOf(s) < 0; }), slots = [1, 4, 7];
+    var n = seriesLength(), q = [], daily = dueReviews(level, n), slots = [1, 4, 7];
+    var subs = redoSubs(level).filter(function(sub){
+      return !daily.some(function(r){ return r.level === level && r.sub === sub; });
+    });
     for(var i=0;i<n;i++){
-      var si = slots.indexOf(i), t;
-      if(si !== -1 && subs[si]){ t = freshTask(level, subs[si]); if(t.sub === subs[si]) t.again = true; }
-      else t = freshTask(level, null);
+      var slot = slots.indexOf(i), r = daily[slot], t;
+      if(r){
+        t = freshTask(r.level, r.sub);
+        if(t.sub === r.sub){ t.review = r.due; t.again = true; }
+        else t = freshTask(level, null);
+      } else if(slot >= 0 && subs.length){
+        var want = subs.shift();
+        t = freshTask(level, want);
+        if(t.sub === want) t.again = true;
+      } else t = freshTask(level, null);
       q.push(t);
     }
     saveProgress();
@@ -3123,6 +3162,8 @@
     $("explainBox").classList.add("hidden");
     $("explainBox").innerHTML = "";
     var badge = t.again ? '<span class="badge">🔁 Повторяем</span>' : (t.retry ? '<span class="badge">🔁 Ещё раз похожее</span>' : "");
+    if(t.review) badge = '<span class="badge">↻ Вспомним' +
+      (t.level === state.level ? "" : " · " + esc(planetById(t.level).name)) + '</span>';
     $("prompt").innerHTML = badge + esc(promptFor(t));
 
     var spoken;
@@ -3267,6 +3308,7 @@
     progress.earnedTotal = Math.round((progress.earnedTotal + pts) * 100) / 100;
     if(!t.quiz){
       var key = t.level + "|" + t.sub;
+      updateReview(t, pts, key);
       var s = progress.stats[key] || (progress.stats[key] = { n:0, first:0, second:0, miss:0 });
       s.n++; if(pts === 1) s.first++; else if(pts > 0) s.second++; else s.miss++;
       var r = progress.redo[t.level] || (progress.redo[t.level] = {});
@@ -3287,7 +3329,8 @@
 
   /* Повторяем после любой ошибки, не меняя длину серии и не вытесняя назначенные повторения. */
   function scheduleRetry(t){
-    if(t.quiz || t.retry || unknownSubs(t.level).indexOf(t.sub) >= 0) return;
+    // Задача с пройденной планеты уже получила дату на завтра. Сохраняем места для новой темы.
+    if(t.quiz || t.retry || t.level !== state.level || unknownSubs(t.level).indexOf(t.sub) >= 0) return;
     var j, slots = [], key = seenKey(t);
     for(j=state.index+3;j<state.queue.length;j++) slots.push(j);
     if(state.index+2<state.queue.length) slots.push(state.index+2);
@@ -3612,9 +3655,9 @@
     var key = lv + "|" + t.sub;
     progress.skipped[key] = (progress.skipped[key] || 0) + 1;
     /* вид, который единственный на остановке, не прячем — просто даём другое задание */
-    if(all.length > 1) progress.unknown[key] = today();
+    if(all.length > 1 || lv !== state.level) progress.unknown[key] = today();
     saveProgress();
-    if(all.length > 1 && !knownSubsLeft(lv).length){
+    if(lv === state.level && all.length > 1 && !knownSubsLeft(lv).length){
       /* вся тема остановки пока незнакома — пролетаем мимо, без ошибок */
       stopTimer(); clearSession();
       runScene("pass", { level: lv });
@@ -3622,9 +3665,9 @@
     }
     var avoid = unknownSubs(lv);
     for(var i=state.index;i<state.queue.length;i++){
-      if(i === state.index || avoid.indexOf(state.queue[i].sub) >= 0){
-        var nt = freshTask(lv, null);
-        if(all.length === 1 && i === state.index){ for(var k=0;k<5 && nt.sub === t.sub && seenKey(nt) === seenKey(t);k++) nt = freshTask(lv, null); }
+      if(i === state.index || (state.queue[i].level === lv && avoid.indexOf(state.queue[i].sub) >= 0)){
+        var nt = freshTask(state.level, null);
+        if(lv === state.level && all.length === 1 && i === state.index){ for(var k=0;k<5 && nt.sub === t.sub && seenKey(nt) === seenKey(t);k++) nt = freshTask(lv, null); }
         state.queue[i] = nt;
       }
     }
@@ -3655,8 +3698,11 @@
     /* подстройка сложности по итогам серии */
     if(settings.adapt){
       var top = settings.range === 20 ? 0 : 2, tr = tierOf(lv);
-      if(pct >= 0.9 && tr < top) progress.tier[lv] = tr + 1;
-      else if(pct < 0.6 && tr > 0) progress.tier[lv] = tr - 1;
+      // Топливо за всю серию, сложность меняют только навыки выбранной остановки.
+      var own = state.results.filter(function(r){ return r.level === lv; });
+      var ratio = own.length ? own.reduce(function(sum, r){ return sum + r.points; }, 0) / own.length : pct;
+      if(ratio >= 0.9 && tr < top) progress.tier[lv] = tr + 1;
+      else if(ratio < 0.6 && tr > 0) progress.tier[lv] = tr - 1;
       else progress.tier[lv] = tr;
     }
     var passed = state.earned >= PASS * state.maxPoints - 1e-9;
@@ -3670,6 +3716,100 @@
     runScene(next.key, next.opts);
   }
 
+  /* Повторение по календарным дням. Каждая дата — местный день игрока.
+     UTC нужен только для арифметики дат без 23- и 25-часовых суток. */
+  function dayNumber(iso){
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return NaN;
+    var d = new Date(iso + "T00:00:00Z");
+    return isNaN(d.getTime()) || d.toISOString().slice(0,10) !== iso ? NaN : d.getTime()/86400000;
+  }
+  function addDays(iso, n){
+    return new Date((dayNumber(iso) + n) * 86400000).toISOString().slice(0,10);
+  }
+  function reviewSkill(level, sub){
+    var stop = planetById(level);
+    return stop.id === level && KIND_SUBS[stop.kind].indexOf(sub) >= 0;
+  }
+  function availableSubs(level){
+    var tier = tierOf(level), kind = planetById(level).kind;
+    if(kind === "logic") return logicKinds(tier);
+    return KIND_SUBS[kind].filter(function(s){
+      if(s === "div") return tier >= 2;
+      if(s === "mul-table" || s === "st2") return tier >= 1;
+      return true;
+    });
+  }
+  /* Один раз переносим только незакрытые повторы из 5.9.7.
+     Старые ошибки, уже отработанные до обновления, не открываем заново. */
+  (function initReviews(){
+    Object.keys(progress.reviews).forEach(function(k){
+      var a = k.split("|"), r = progress.reviews[k];
+      if(!r || a.length !== 2 || !reviewSkill(+a[0], a[1]) || !isFinite(dayNumber(r.due)) ||
+         [0,1,2].indexOf(r.stage) < 0) delete progress.reviews[k];
+    });
+    if(Object.prototype.hasOwnProperty.call(storedProgress, "reviews")) return;
+    Object.keys(progress.redo).forEach(function(lv){
+      var pending = progress.redo[lv] || {};
+      Object.keys(pending).forEach(function(sub){
+        if(!(pending[sub] > 0) || !reviewSkill(+lv, sub)) return;
+        var last = progress.mistakes.find(function(m){
+          return m && Number(m.lv) === +lv && m.sub === sub && isFinite(dayNumber(m.d));
+        });
+        progress.reviews[lv + "|" + sub] = {stage:0, due:last ? addDays(last.d, 1) : today()};
+      });
+    });
+    // Запишем вместе с очередным обычным сохранением игры.
+  })();
+
+  function reviewRows(){
+    return Object.keys(progress.reviews).map(function(k){
+      var a = k.split("|"), lv = +a[0], sub = a[1], r = progress.reviews[k], pause = "";
+      if(unknownSubs(lv).indexOf(sub) >= 0) pause = "Тема отложена";
+      else if(availableSubs(lv).indexOf(sub) < 0) pause = "Выше текущей сложности";
+      return { level:lv, sub:sub, due:r.due, stage:r.stage, pause:pause };
+    }).sort(function(a,b){
+      return a.due === b.due ? a.level - b.level : (a.due < b.due ? -1 : 1);
+    });
+  }
+  function dueReviews(level, n){
+    var date = today();
+    return reviewRows().filter(function(r){
+      if(r.pause || r.due > date) return false;
+      // При выборе ранней планеты не подмешиваем более поздние темы.
+      return isStation(level) ? isStation(r.level) : !isStation(r.level) && r.level <= level;
+    }).slice(0, n === 6 ? 1 : 2);
+  }
+  function updateReview(t, pts, key){
+    var date = today(), r = progress.reviews[key];
+    if(pts < 1){
+      progress.reviews[key] = {stage:0, due:addDays(date, 1)};
+      return;
+    }
+    // Досрочная тренировка или восстановленная устаревшая очередь не двигает график.
+    if(!r || !t.review || r.due > date || r.due !== t.review) return;
+    if(r.stage === 2){
+      delete progress.reviews[key];
+      return;
+    }
+    r.stage++;
+    // +1, +3, +7 от ошибки при игре каждый день. После перерыва сохраняем интервалы.
+    r.due = addDays(date, r.stage === 1 ? 2 : 4);
+  }
+
+  function reviewReport(){
+    var rows = reviewRows(), date = today();
+    var h = '<h2>Повторение по дням</h2>';
+    if(!rows.length) return h + '<p class="note">Сейчас заданий на повторение по дням нет.</p>';
+    h += '<table class="rtab"><thead><tr><th>Навык</th><th>Пройдено</th><th>Когда</th></tr></thead><tbody>';
+    rows.forEach(function(r){
+      var when = r.pause || (r.due <= date ? "Пора повторить" : r.due.split("-").reverse().join("."));
+      h += '<tr><td>' + esc(SUB_NAMES[r.sub]) + ' <small>' + esc(planetById(r.level).name) +
+           '</small></td><td>' + r.stage + ' из 3</td><td>' + esc(when) + '</td></tr>';
+    });
+    return h + '</tbody></table><p class="note">После ошибки Аня предложит похожие задания на 1-й, 3-й и 7-й день. ' +
+      'Засчитывается ответ с первой попытки в задании «Вспомним». После перерыва даты сдвигаются. ' +
+      'Повторения появляются на той же планете или дальше по маршруту. У «Смекалки» свой график.</p>';
+  }
   /* =================== Ангар: цвета ракеты и скафандра за звёзды =================== */
   /* Перекраска картинок: слой по маске + матрица цвета (яркость × цвет). k — нормировка яркости слоя. */
   var TINT = {
@@ -3903,6 +4043,13 @@
       });
       h += '</tbody></table><p class="note">Если ребёнок нажал «Это мне пока незнакомо», такие задания не появляются 3 недели — это не считается ошибкой. Когда тему пройдут в школе, нажмите «Вернуть».</p>';
     }
+    var soon = [];
+    ALL_STOPS.forEach(function(stop){
+      redoSubs(stop.id).forEach(function(sub){ soon.push(SUB_NAMES[sub]); });
+    });
+    if(soon.length) h += '<p class="note">В ближайших сериях на тех же остановках повторим ' +
+      esc(soon.join(", ")) + '.</p>';
+    h += reviewReport();
     /* последние ошибки */
     h += '<h2>Последние ошибки</h2>';
     if(!progress.mistakes.length) h += '<p class="note">Ошибок пока нет.</p>';
@@ -3916,9 +4063,9 @@
       });
       h += '</ul>';
     }
-    var redo = []; Object.keys(progress.redo).forEach(function(lv){ Object.keys(progress.redo[lv]).forEach(function(sub){ redo.push(SUB_NAMES[sub] || sub); }); });
-    h += '<p class="note">' + (redo.length ? "На повторение в ближайших сериях: " + esc(redo.join(", ")) + "." : "Сейчас ничего не ждёт повторения.") +
-         ' Сложность подстраивается сама: после серии от 90% числа становятся больше, ниже 60% — меньше.</p>';
+    h += '<p class="note">' + (settings.adapt ?
+      "Сложность зависит от заданий самой остановки. От 90% она растёт, ниже 60% снижается. Повторения с других планет при этом не учитываются." :
+      "Автоматическая подстройка сложности отключена.") + '</p>';
     $("reportBody").innerHTML = h;
     var ub = document.querySelectorAll("#reportBody .unhide");
     for(var i=0;i<ub.length;i++) ub[i].addEventListener("click", function(){ delete progress.unknown[this.getAttribute("data-k")]; saveProgress(); renderReport(); });

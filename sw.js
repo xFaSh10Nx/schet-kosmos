@@ -1,24 +1,28 @@
-/* Счёт-космос: работа без интернета.
-   Все файлы игры кладутся в кэш при первом открытии.
-   Страница игры: сначала сеть (если есть интернет — сразу свежая версия), без сети — из кэша.
-   Голос: из кэша, заново скачивается только когда меняется номер версии кэша.
-   Прогресс ребёнка хранится не здесь (localStorage) и при обновлении не трогается. */
-var CACHE = "schet-kosmos-v21";
-var FILES = ["./", "index.html", "manifest.webmanifest", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "apple-touch-icon.png"];
+/* Космоматика 5.10. Старый адрес, кэш и ключи прогресса совместимы с 5.9.7.
+   При смене записей убрать повторное использование предыдущей озвучки. */
+var CACHE = "schet-kosmos-v22";
+var VOICE_SOURCE = "schet-kosmos-v21";
+var FILES = ["index.html", "manifest.webmanifest", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "apple-touch-icon.png"];
 
+function cacheVoice(c, f){
+  var req = new Request(f, { cache:"reload" });
+  return caches.match(req, { cacheName:VOICE_SOURCE, ignoreSearch:true }).then(function(hit){
+    if(hit && hit.ok && hit.status === 200) return c.put(req, hit);
+    return c.add(req);
+  });
+}
 self.addEventListener("install", function(e){
   e.waitUntil(caches.open(CACHE).then(function(c){
-    return c.addAll(FILES).then(function(){
-      /* записанный голос Ани — большой файл: качаем один раз при установке версии, если он есть */
-      return Promise.all(["voice.js", "voice-tasks.js"].map(function(f){
-        return c.add(new Request(f, { cache:"reload" })).catch(function(){});
-      }));
+    return c.addAll(FILES.map(function(f){ return new Request(f, { cache:"reload" }); })).then(function(){
+      return Promise.all(["voice.js", "voice-tasks.js"].map(function(f){ return cacheVoice(c, f); }));
     });
   }).then(function(){ return self.skipWaiting(); }));
 });
 self.addEventListener("activate", function(e){
   e.waitUntil(caches.keys().then(function(keys){
-    return Promise.all(keys.filter(function(k){ return k !== CACHE; }).map(function(k){ return caches.delete(k); }));
+    return Promise.all(keys.filter(function(k){
+      return /^schet-kosmos-v[0-9]+$/.test(k) && Number(k.split("-v")[1]) < Number(CACHE.split("-v")[1]);
+    }).map(function(k){ return caches.delete(k); }));
   }).then(function(){ return self.clients.claim(); }));
 });
 self.addEventListener("fetch", function(e){
