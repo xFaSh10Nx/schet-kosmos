@@ -1,12 +1,12 @@
-/* Космоматика 5.11.1. Прежние адрес и ключи прогресса сохранены.
+/* Космоматика 5.11.2. Прежние адрес и ключи прогресса сохранены.
    При смене записей убрать повторное использование предыдущей озвучки. */
-var CACHE = "schet-kosmos-v24";
-var VOICE_SOURCES = ["schet-kosmos-v23", "schet-kosmos-v22"];
+var CACHE = "schet-kosmos-v25";
+var VOICE_SOURCES = ["schet-kosmos-v24", "schet-kosmos-v23", "schet-kosmos-v22"];
 var FILES = ["index.html", "manifest.webmanifest", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "apple-touch-icon.png"];
 
 function cacheVoice(c, f){
   var req = new Request(f, { cache:"reload" });
-  // В обеих предыдущих сборках были те же записи. Обновление доступно с любой из них.
+  // В предыдущих сборках были те же записи. Обновление доступно с любой из них.
   function reuse(index){
     if(index >= VOICE_SOURCES.length) return c.add(req);
     return caches.match(req, { cacheName:VOICE_SOURCES[index], ignoreSearch:true }).then(function(hit){
