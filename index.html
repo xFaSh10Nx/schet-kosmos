@@ -1664,7 +1664,7 @@
 
 <script>
   /* номер версии — виден внизу настроек; при каждой выдаче менять */
-  var APP_VERSION = "5.12", APP_DATE = "12.12.2026";
+  var APP_VERSION = "5.12.1", APP_DATE = "12.12.2026";
 (function(){
   "use strict";
 
@@ -3255,7 +3255,7 @@
   }
   /* =========== состояние =========== */
   var state = { screen:"start", promoted:{}, level:1, pendingLevel:1, queue:[], index:0, earned:0, maxPoints:0,
-                attempts:0, firstWrong:null, taskEpoch:0, results:[], locked:false, startedAt:0, elapsedBefore:0, timerId:null, input:"",
+                attempts:0, firstWrong:null, soloComparison:false, taskEpoch:0, results:[], locked:false, startedAt:0, elapsedBefore:0, timerId:null, input:"",
                 typed:"", typedTimer:null, quiz:false, taskT0:0, playMs:0, colDigits:[], local:{} };
 
   var SCREENS = ["startScreen","gameScreen","hangarScreen"];
@@ -3579,6 +3579,8 @@
     var t = state.queue[state.index];
     if(!t) return;
     if(firstWrong == null) t = state.queue[state.index] = adaptPendingTask(t);
+    var plan = coachPlan(t);
+    state.soloComparison = soloComparison(t, plan);
     t.presented = true;
     state.locked = false;
     state.attempts = firstWrong != null ? 1 : 0;
@@ -3675,7 +3677,7 @@
     }
     renderProgress();
     fitProblem();
-    coachInit(t);
+    coachInit(t, plan);
     if(finePointer && !coachActive()){
       var first = document.querySelector("#gameScreen .clickable:not([disabled])");
       if(first) first.focus({ preventScroll:true });
@@ -3837,6 +3839,10 @@
   function retryFeedback(t, msg){
     var fb = $("feedback");
     fb.className = "feedback warn";
+    if(state.soloComparison){
+      fb.innerHTML = '<div class="big">Попробуй ещё раз.</div>';
+      return;
+    }
     fb.innerHTML = '<div class="big">' + msg + '</div><div class="hint">Подсказка: ' + esc(t.hint) + '</div>';
   }
   function tryAgain(t, msg, given){
@@ -4198,6 +4204,17 @@
     return { steps:steps, a:a, b:b, limit:large ? limit : Math.min(limit,30) };
   }
 
+  // Две самостоятельные попытки. Проверяем исходные числа, а не уровень
+  // игрока или количество шагов Ани: 4 + 23 и 23 + 4 одинаково просты.
+  function soloComparison(t, plan){
+    if(!plan || t.sub !== "cmp" || plan.limit > 30) return false;
+    var first = plan.steps[0];
+    if(first.bracket || first.parts.length !== plan.steps.length) return false;
+    var a = first.a, b = first.whole;
+    if(first.op === "+") return Math.min(a, b) < 10 && a % 10 + b % 10 <= 10;
+    return b < 10 && (a <= 10 || b <= a % 10);
+  }
+
   function coachOptions(s, limit){
     var step = s.value % 10 === 0 && (s.value > 30 || s.a > 30 || s.b >= 10 && s.b % 10 === 0) ? 10 : 1;
     var values = [s.value], near = shuffle([-step, step, -2*step, 2*step]);
@@ -4285,9 +4302,16 @@
     $("coachOpen").classList.add("hidden");
     coach = null;
   }
-  function coachInit(t){
-    var plan = coachPlan(t);
+  function coachInit(t, plan){
     if(!plan) return;
+    if(state.soloComparison){
+      // Начатую в 5.12 подсказку не открываем вновь. Учитываем уже
+      // использованную помощь в отчёте и сохраняем попытку со знаком.
+      if(t.coach) t.coach.open = false;
+      $("coachOpen").classList.add("hidden");
+      $("coachBox").classList.add("hidden");
+      return;
+    }
     coach = { task:t, plan:plan, epoch:state.taskEpoch, say:$("taskSay").textContent,
       prompt:$("prompt").innerHTML, busy:false };
     if(t.coach && (!Number.isInteger(t.coach.step) || t.coach.step < 0 || t.coach.step > plan.steps.length)) delete t.coach;
