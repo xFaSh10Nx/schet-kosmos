@@ -1,7 +1,7 @@
-/* Космоматика 5.11.2. Прежние адрес и ключи прогресса сохранены.
+/* Космоматика 5.12. Прежние адрес и ключи прогресса сохранены.
    При смене записей убрать повторное использование предыдущей озвучки. */
-var CACHE = "schet-kosmos-v25";
-var VOICE_SOURCES = ["schet-kosmos-v24", "schet-kosmos-v23", "schet-kosmos-v22"];
+var CACHE = "schet-kosmos-v26";
+var VOICE_SOURCES = ["schet-kosmos-v25", "schet-kosmos-v24", "schet-kosmos-v23", "schet-kosmos-v22"];
 var FILES = ["index.html", "manifest.webmanifest", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "apple-touch-icon.png"];
 
 function cacheVoice(c, f){
