@@ -1,7 +1,7 @@
-/* Космоматика 5.13.8. Прежние адрес и ключи прогресса сохранены.
+/* Космоматика 5.13.9. Прежние адрес и ключи прогресса сохранены.
    Записи мастерской встроены в index.html. Переиспользуем только неизменённые voice.js и voice-tasks.js. */
-var CACHE = "schet-kosmos-v36";
-var VOICE_SOURCES = ["schet-kosmos-v35", "schet-kosmos-v34", "schet-kosmos-v33", "schet-kosmos-v32", "schet-kosmos-v31", "schet-kosmos-v30", "schet-kosmos-v29", "schet-kosmos-v28", "schet-kosmos-v27", "schet-kosmos-v26", "schet-kosmos-v25", "schet-kosmos-v24", "schet-kosmos-v23", "schet-kosmos-v22"];
+var CACHE = "schet-kosmos-v37";
+var VOICE_SOURCES = ["schet-kosmos-v36", "schet-kosmos-v35", "schet-kosmos-v34", "schet-kosmos-v33", "schet-kosmos-v32", "schet-kosmos-v31", "schet-kosmos-v30", "schet-kosmos-v29", "schet-kosmos-v28", "schet-kosmos-v27", "schet-kosmos-v26", "schet-kosmos-v25", "schet-kosmos-v24", "schet-kosmos-v23", "schet-kosmos-v22"];
 var FILES = ["index.html", "manifest.webmanifest", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "apple-touch-icon.png"];
 
 function cacheVoice(c, f){
