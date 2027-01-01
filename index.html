@@ -56,6 +56,7 @@
   .stars i{position:absolute;display:block;width:2px;height:2px;border-radius:50%;background:#fff;opacity:.75;animation:tw 4s ease-in-out infinite}
   @keyframes tw{0%,100%{opacity:.2}50%{opacity:.95}}
 
+  .saveWarning{padding:.5rem .85rem;border:1px solid var(--accent2);border-radius:.8rem;background:var(--bg2);color:var(--accent2);font-size:.9rem}
   .wrap{
     position:relative;z-index:1;width:100%;max-width:84rem;margin:0 auto;
     padding:max(.75rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
@@ -639,7 +640,7 @@
   #coachClose{border-radius:1.2rem;background:#1d2d56;padding:.3rem .8rem;font-size:.95rem;font-weight:650;white-space:nowrap}
   .coachWork{margin-top:.55rem;line-height:1.18}
   #coachSplit{font-size:1.19rem;letter-spacing:.03em;color:#c3d8ff;font-weight:700}
-  #coachSplit .coachDone{color:#82f7cf}
+  #coachSplit .coachDone,.problem .coachDone{color:#82f7cf}
   #coachSplit b{background:#ffd16624;border-radius:.3rem;padding:0 .24em;color:#ffda7e}
   #coachEq{margin:.24rem 0 .5rem;font-weight:850;font-size:2.15rem;letter-spacing:.02em}
   #coachEq:empty,#coachSplit:empty,#coachChoices:empty{display:none}
@@ -1330,6 +1331,7 @@
     <button class="iconbtn" id="soundBtn" type="button" aria-label="Звук включён. Выключить" title="Звук">🔊</button>
     <button class="iconbtn" id="openSettings" type="button" aria-label="Настройки для взрослых" title="Настройки">⚙️</button>
   </header>
+  <div class="saveWarning hidden" id="saveWarning" role="status"></div>
 
   <!-- START -->
   <section class="card" id="startScreen">
@@ -1917,7 +1919,8 @@
       <button class="btn" id="closeSettings" type="button">Готово</button>
       <button class="btn ghost" id="resetProgress" type="button" style="color:#ffb3be">Сбросить прогресс</button>
     </div>
-    <p class="note" id="storageNote"></p>
+    <p class="note" id="storageNote" role="status"></p>
+    <button class="btn ghost small hidden" type="button" id="retrySave">Повторить сохранение</button>
     <p class="note appVer" id="appVer"></p>
   </div>
 </div>
@@ -1932,7 +1935,7 @@
 
 <script>
   /* номер версии — виден внизу настроек; при каждой выдаче менять */
-  var APP_VERSION = "5.13.4", APP_DATE = "30.12.2026";
+  var APP_VERSION = "5.13.6", APP_DATE = "31.12.2026";
 (function(){
   "use strict";
 
@@ -1945,37 +1948,150 @@
   var PASS = 0.7;   /* порог: 70 % топлива */
   var TIER_MAX = [20, 50, 100];
 
-  function readJSON(key, fallback){
-    try{
-      var raw = window.localStorage ? window.localStorage.getItem(key) : null;
-      if(!raw) return fallback;
-      var val = JSON.parse(raw);
-      return (val && typeof val === "object") ? val : fallback;
-    } catch(e){ return fallback; }
+  /* Одна запись на ход. Поля прогресса v3 остаются на верхнем уровне.
+     На старых устройствах сначала читаем раздельные ключи, без перезаписи при загрузке. */
+  var TESTER_KEY = "schet-kosmos-tester", TESTER_BACKUP = "schet-kosmos-tester-backup";
+  var legacyKeys = [SESSION_KEY, SETTINGS_KEY, VOICE_KEY, TESTER_KEY, TESTER_BACKUP];
+
+  function savedObject(raw, fallback){
+    if(raw == null) return fallback;
+    var value = JSON.parse(raw);
+    if(!copyObject(value) || Object.prototype.hasOwnProperty.call(value,"__proto__")) throw Error("Неверная запись");
+    return value;
   }
-  function writeJSON(key, val){
-    try{
-      if(window.localStorage) window.localStorage.setItem(key, JSON.stringify(val));
-      return true;
-    } catch(e){ return false; }
+  // Старые серии могут быть без results или с уже учтённым текущим ответом.
+  function checkPlayable(p, s){
+    if((p.name != null && typeof p.name !== "string") ||
+       (p.wallet != null && !Number.isFinite(p.wallet))) throw Error("Повреждён профиль");
+    if(s === null) return;
+    if(!Array.isArray(s.queue) || !s.queue.length || !Number.isInteger(s.index) ||
+       s.index < 0 || s.index > s.queue.length || (s.results != null && !Array.isArray(s.results)) ||
+       !s.queue.every(function(t){
+         if(!copyObject(t)) return false;
+         if(t.mode === "pick") return Array.isArray(t.options) && t.options.length >= 2;
+         if(t.mode === "find") return Array.isArray(t.shown);
+         return t.mode === "entry" || t.mode === "column";
+       })) throw Error("Повреждена серия");
   }
-  function removeKey(key){ try{ if(window.localStorage) window.localStorage.removeItem(key); }catch(e){} }
+  function readDevice(){
+    var legacy = null, recoverable = false;
+    try{
+      var store = window.localStorage, raw = store.getItem(PROGRESS_KEY);
+      legacy = {};
+      legacyKeys.forEach(function(k){ legacy[k] = store.getItem(k); });
+      recoverable = legacy[TESTER_KEY] !== "1" && legacy[TESTER_BACKUP] === null;
+      var p = savedObject(raw, {}), extra = p._kosmoState;
+      if(p.v > 3) { recoverable = false; throw Error("Более новая версия"); }
+      if(extra !== undefined){
+        recoverable = copyObject(extra) && extra.v === 1 && extra.backup === null;
+        if(!copyObject(extra) || extra.v !== 1 || !copyObject(extra.settings) || !copyObject(extra.voice) ||
+           !(extra.session === null || copyObject(extra.session)) ||
+           !(extra.backup === null || (copyObject(extra.backup) && copyObject(extra.backup.p) &&
+             (extra.backup.s === null || copyObject(extra.backup.s))))) throw Error("Неверный формат");
+        delete p._kosmoState;
+        legacy = null;
+      } else {
+        extra = { settings:savedObject(legacy[SETTINGS_KEY], {}), voice:savedObject(legacy[VOICE_KEY], {}),
+                  session:savedObject(legacy[SESSION_KEY], null), backup:null };
+        if(legacy[TESTER_KEY] === "1"){
+          var old = savedObject(legacy[TESTER_BACKUP], null);
+          if(!old || !("p" in old) || !("s" in old)) throw Error("Нет резерва");
+          extra.backup = {p:savedObject(old.p, freshProgress()), s:savedObject(old.s, null)};
+        }
+      }
+      checkPlayable(p, extra.session);
+      if(extra.backup) checkPlayable(extra.backup.p, extra.backup.s);
+      return {raw:raw, legacy:legacy, progress:p, settings:extra.settings, voice:extra.voice, session:extra.session, backup:extra.backup};
+    } catch(e){
+      return {raw:raw, legacy:legacy, recoverable:recoverable,
+              blocked:recoverable ? "Сохранение повреждено. В настройках можно загрузить копию из файла." :
+                "Не удалось прочитать сохранение. Игра открыта временно. Прежние данные защищены от перезаписи.",
+              progress:{}, settings:{}, voice:{}, session:null, backup:null};
+    }
+  }
+  var device = readDevice(), TESTER = !!device.backup;
+  var pendingSave = false, saveError = "";
+  function showStorageStatus(){
+    var msg = device.blocked || saveError;
+    $("saveWarning").textContent = msg;
+    $("saveWarning").classList.toggle("hidden", !msg);
+    $("storageNote").textContent = msg || "Прогресс и настройки хранятся в этом браузере на этом устройстве.";
+    $("retrySave").classList.toggle("hidden", !pendingSave || !!device.blocked);
+  }
+
+  /* Для сброса, импорта и тестового режима сначала подтверждаем запись,
+     только потом меняем игру. При ошибке обычного хода сохраняем его в памяти. */
+  function commitDevice(p, session, options, voice, backup, restore){
+    if(device.blocked && !(restore && device.recoverable)) return false;
+    var store, next, written = false;
+    try{
+      store = window.localStorage;
+      next = JSON.stringify(Object.assign({}, p, {_kosmoState:{
+        v:1, session:session, settings:options, voice:voice, backup:backup
+      }}));
+      if(store.getItem(PROGRESS_KEY) !== device.raw ||
+         (device.legacy && legacyKeys.some(function(k){ return store.getItem(k) !== device.legacy[k]; }))){
+        device.recoverable = false;
+        device.blocked = "В другой вкладке изменился прогресс. Перед перезагрузкой сохрани копию из настроек.";
+        return false;
+      }
+      store.setItem(PROGRESS_KEY, next);
+      written = true;
+      if(store.getItem(PROGRESS_KEY) !== next) return false;
+    } catch(e){
+      if(written){
+        device.recoverable = false;
+        device.blocked = "Не удалось проверить сохранение. Сохрани копию и открой игру заново.";
+      }
+      return false;
+    }
+    device.blocked = "";
+    device.recoverable = false;
+    device.raw = next;
+    device.session = session;
+    device.backup = backup;
+    pendingSave = false;
+    saveError = "";
+    // Только подтверждённая запись заменяет все старые ключи. Сбой очистки безопасен.
+    if(device.legacy){
+      legacyKeys.forEach(function(k){
+        try{ if(device.legacy[k] !== null && store.getItem(k) === device.legacy[k]) store.removeItem(k); } catch(e){}
+      });
+      device.legacy = null;
+    }
+    showStorageStatus();
+    return true;
+  }
+  function saveProgress(){
+    if(commitDevice(progress, device.session, settings, voicePref, device.backup)) return true;
+    pendingSave = true;
+    saveError = "Изменения пока только в этой вкладке. В настройках можно повторить сохранение" +
+                (TESTER ? "." : " или скачать копию из главного меню.");
+    showStorageStatus();
+    return false;
+  }
+  function changeSave(p, session, options, voice, backup, restore){
+    if(commitDevice(p, session, options, voice, backup, restore)) return true;
+    saveError = "Не удалось сохранить изменения. Проверь свободное место и доступ к памяти браузера.";
+    showStorageStatus();
+    return false;
+  }
 
   /* ---------- настройки ---------- */
-  var storedSettings = readJSON(SETTINGS_KEY, {});
+  var storedSettings = device.settings;
   var settings = Object.assign({ v:2, timer:false, sound:true, len:10, range:100, adapt:true, breakMin:30, stress:true, clips:true }, storedSettings);
-  if(storedSettings.v == null){ settings.range = 100; settings.v = 2; writeJSON(SETTINGS_KEY, settings); }  /* по умолчанию теперь «до 100» */
+  if(storedSettings.v == null){ settings.range = 100; settings.v = 2; }  /* по умолчанию теперь «до 100» */
   settings.len = [6,10,12].indexOf(Number(settings.len)) >= 0 ? Number(settings.len) : 10;
   settings.range = Number(settings.range) === 20 ? 20 : 100;
   settings.breakMin = [0,20,30,45].indexOf(Number(settings.breakMin)) >= 0 ? Number(settings.breakMin) : 30;
-  function saveSettings(){ writeJSON(SETTINGS_KEY, settings); }
+  function saveSettings(){ return saveProgress(); }
 
   /* ---------- прогресс ---------- */
   function freshProgress(){
     return { v:3, reached:1, best:{}, last:{}, series:{}, intro:false, facts:{}, seen:{}, tier:{}, skills:{}, redo:{}, reviews:{},
              stats:{}, days:{}, mistakes:[], wallet:0, earnedTotal:0, owned:{}, look:{}, name:"", unknown:{}, skipped:{}, passed:{}, declined:false };
   }
-  var storedProgress = readJSON(PROGRESS_KEY, {});
+  var storedProgress = device.progress;
   var progress = Object.assign(freshProgress(), storedProgress);
   ["best","last","series","facts","seen","tier","skills","redo","reviews","stats","days","owned","look","unknown","skipped","passed"].forEach(function(k){
     if(!progress[k] || typeof progress[k] !== "object" || Array.isArray(progress[k])) progress[k] = {};
@@ -1997,14 +2113,7 @@
     progress.reached = map[Math.min(progress.reached, v === 1 ? 5 : 7)] || 1;
     progress.seen = {};
     progress.v = 3;
-    writeJSON(PROGRESS_KEY, progress);
   })();
-  function saveProgress(){ writeJSON(PROGRESS_KEY, progress); }
-  /* Режим тестировщика: все остановки открыты, задания можно прокликать без решения.
-     При входе прогресс ребёнка сохраняется в резерв, при выходе — возвращается как был. */
-  var TESTER_KEY = "schet-kosmos-tester", TESTER_BACKUP = "schet-kosmos-tester-backup";
-  var TESTER = false;
-  try{ TESTER = localStorage.getItem(TESTER_KEY) === "1"; } catch(e){}
   function pwHash(s){ var h = 5381; s = String(s || "").trim().toLowerCase(); for(var i=0;i<s.length;i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h; }
   var TESTER_HASH = pwHash("4815");
 
@@ -2580,13 +2689,16 @@
       }
     }
     if(Math.random() < .5){ var tmp = L; L = R; R = tmp; }
+    return mercuryComparison(L,R,max,needBr);
+  }
+  function mercuryComparison(L,R,max,needBr){
     var sign = L.v > R.v ? ">" : (L.v < R.v ? "<" : "=");
     var parts = [L,R].filter(function(e){ return e.ex; }).map(function(e){ return e.t + " = " + e.v; });
     return { sub:needBr ? "cmp-br" : "cmp", html:true, mode:"pick", options:[">","<","="], signs:true,
              mercuryLimit:max, text:L.t + ' <span class="blank sign" id="blankCell"></span> ' + R.t, res:sign,
-             hint:needBr ? "Сначала посчитай то, что в скобках. Затем сравни обе стороны."
+             hint:!parts.length ? "Сравни числа." : needBr ? "Сначала посчитай то, что в скобках. Затем сравни обе стороны."
                          : (L.ex && R.ex ? "Посчитай значения слева и справа, потом сравни их." : "Сначала реши пример. Сравни ответ с числом по другую сторону окошка."),
-             solution:parts.join(", ") + ". Значит, " + L.v + " " + sign + " " + R.v + ".",
+             solution:(parts.length ? parts.join(", ") + ". Значит, " : "Значит, ") + L.v + " " + sign + " " + R.v + ".",
              explain:{cmp:{a:L.v,b:R.v}} };
   }
 
@@ -3522,13 +3634,26 @@
     return t || lgEquation(max, 0);
   }
   /* =========== состояние =========== */
-  var state = { screen:"start", promoted:{}, level:1, pendingLevel:1, queue:[], index:0, earned:0, maxPoints:0,
-                attempts:0, firstWrong:null, soloComparison:false, taskEpoch:0, results:[], locked:false, startedAt:0, elapsedBefore:0, timerId:null, input:"",
+  function emptyGameState(epoch){
+    return { screen:"start", promoted:{}, level:1, pendingLevel:1, queue:[], index:0, earned:0, maxPoints:0,
+                attempts:0, firstWrong:null, soloComparison:false, taskEpoch:epoch, results:[], locked:false, startedAt:0, elapsedBefore:0, timerId:null, input:"",
                 typed:"", typedTimer:null, quiz:false, taskT0:0, playMs:0, colDigits:[], local:{} };
+  }
+  var state = emptyGameState(0);
+  function leaveSeries(){
+    stopTimer();
+    resetTyped();
+    clearTimeout(skipConfirmTimer);
+    closeScene();
+    coachReset();
+    // Новая серия может начаться раньше, чем сработает старый таймер перехода.
+    state = emptyGameState(state.taskEpoch + 1);
+    show("startScreen");
+  }
 
   var SCREENS = ["startScreen","gameScreen","hangarScreen"];
   function show(id){
-    if(id !== "gameScreen") coachReset();
+    if(id !== "gameScreen"){ resetTyped(); coachReset(); }
     SCREENS.forEach(function(s){ $(s).classList.toggle("hidden", s !== id); });
     state.screen = id === "gameScreen" ? "game" : (id === "hangarScreen" ? "hangar" : "start");
     $("homeBtn").classList.toggle("hidden", id === "startScreen");
@@ -3676,7 +3801,8 @@
   }
   function redoSubs(level){
     var r = progress.redo[level] || {}, known = knownSubsLeft(level);
-    return Object.keys(r).filter(function(k){ return r[k] > 0 && known.indexOf(k) >= 0; })
+    return Object.keys(r).filter(function(k){ return r[k] > 0 && known.indexOf(k) >= 0 &&
+      (level !== 1 || !progress.reviews["1|" + k] || mercuryDue(k)); })
       .sort(function(x, y){ return r[y] - r[x]; });
   }
   function makeQueue(level){
@@ -3689,17 +3815,17 @@
     for(var i=0;i<n;i++){
       var slot = slots.indexOf(i), r = daily[slot], t;
       if(r){
-        t = freshTask(r.level, r.sub);
+        t = r.level === 1 ? mercuryRepeat(r.sub,true) : freshTask(r.level, r.sub);
         if(t.sub === r.sub){ t.review = r.due; t.again = true; }
         else t = freshTask(level, null);
       } else if(slot >= 0 && subs.length){
         var want = subs.shift();
-        t = freshTask(level, want);
+        t = level === 1 ? mercuryRepeat(want,false) : freshTask(level, want);
         if(t.sub === want) t.again = true;
-      } else t = freshTask(level, null);
+      } else if(level === 1 && settings.adapt && !TESTER) t = mercuryNext(q,i,true);
+      else t = freshTask(level, null);
       q.push(t);
     }
-    saveProgress();
     return q;
   }
 
@@ -3727,8 +3853,14 @@
     renderTask();
     saveSession();
   }
+  // Скобки требуют обычного сравнения. Если оно отложено, не заменяем
+  // всю серию скобками. Вернуть тему раньше срока можно через отчёт.
+  function mercuryPaused(level){
+    return level === 1 && settings.adapt && !TESTER && unknownSubs(1).indexOf("cmp") >= 0;
+  }
   function launchLevel(){
     var level = state.pendingLevel || 1;
+    if(mercuryPaused(level)){ runScene("pass", { level:level }); return; }
     state.quiz = false;
     state.level = level;
     state.queue = makeQueue(level);
@@ -3904,7 +4036,7 @@
       renderColumnBoxes();
     } else if(t.mode !== "find" && t.text){
       problem.classList.remove("hidden");
-      if(t.html) problem.innerHTML = t.text; else problem.textContent = t.text;
+      if(t.html) problem.innerHTML = coachProblem(t); else problem.textContent = t.text;
       problem.classList.toggle("long", !!t.long);
       problem.classList.toggle("visual", !!t.visual);
     }
@@ -4034,7 +4166,7 @@
     }
     var keys = Object.keys(progress.days).sort();
     while(keys.length > 60) delete progress.days[keys.shift()];
-    saveProgress();
+    // Сохраняем вместе с позицией и назначенным повторением в saveSession.
   }
 
   /* Повторяем после любой ошибки, не меняя длину серии и не вытесняя назначенные повторения. */
@@ -4044,6 +4176,11 @@
     var j, slots = [], key = seenKey(t);
     for(j=state.index+3;j<state.queue.length;j++) slots.push(j);
     if(state.index+2<state.queue.length) slots.push(state.index+2);
+    if(t.level === 1){
+      if(!mercuryRetry(t,slots) && t.coach && t.coach.used)
+        mercuryReview(t,1,"1|" + t.sub,today(),true);
+      return;
+    }
     for(var i=0;i<slots.length;i++){
       j = slots[i];
       if(state.queue[j].again || state.queue[j].retry) continue;
@@ -4054,7 +4191,7 @@
         if(progress.seen[nk] && a < 100) continue;
         nt = prepare(nt); nt.retry = true;
         state.local[nk] = 1; progress.seen[nk] = 1;
-        state.queue[j] = nt; saveProgress(); return;
+        state.queue[j] = nt; return;
       }
       return; /* малый банк заданий: лучше оставить повторение на следующую серию */
     }
@@ -4067,7 +4204,7 @@
     state.earned += pts;
     state.results.push({ level:t.level, points:pts });
     recordResult(t, pts, given);
-    if(pts < 1) scheduleRetry(t);
+    if(pts < 1 || (t.level === 1 && t.coach && t.coach.used)) scheduleRetry(t);
     saveSession();
     updateScore(true);
     renderRewards();
@@ -4132,6 +4269,7 @@
     if(t.mode === "entry") setAnswerBox("");
     if(t.mode === "column") renderColumnBoxes();
     if(coach && coach.task === t) coachBegin();
+    else if(state.soloComparison && settings.sound) speakAll("Попробуем ещё раз?");
     saveSession();
   }
 
@@ -4231,7 +4369,14 @@
     var exact = cards.filter(function(c, i){ return vals[i] === next; })[0];
     var longer = vals.some(function(v){ return v !== next && v.indexOf(next) === 0; });
     if(exact && !longer){ resetTyped(); exact.click(); }
-    else if(exact){ state.typedTimer = setTimeout(function(){ resetTyped(); exact.click(); }, 1100); }
+    else if(exact){
+      var epoch = state.taskEpoch;
+      state.typedTimer = setTimeout(function(){
+        if(state.screen !== "game" || state.taskEpoch !== epoch || state.typed !== next) return;
+        resetTyped();
+        exact.click();
+      }, 1100);
+    }
   }
 
   /* =========== числовая прямая для разбора ошибки =========== */
@@ -4299,23 +4444,24 @@
   /* =========== продолжение с места остановки =========== */
   function saveSession(){
     if(!state.queue.length) return;
-    if(state.index >= state.queue.length){ removeKey(SESSION_KEY); return; }
+    if(state.index >= state.queue.length) return clearSession();
     /* Ответ уже учтён в прогрессе: после выхода не засчитываем его повторно. */
     var completed = state.locked && state.results.length === state.index + 1;
     var index = state.index + (completed ? 1 : 0);
-    writeJSON(SESSION_KEY, { level: state.level, quiz: state.quiz, queue: state.queue, index: index, earned: state.earned,
+    device.session = JSON.parse(JSON.stringify({ level: state.level, quiz: state.quiz, queue: state.queue, index: index, earned: state.earned,
                              maxPoints: state.maxPoints, results: state.results, elapsed: elapsedMs(), date: today(), skips: state.skips || 0,
-                             promoted: state.promoted, firstWrong: completed ? null : state.firstWrong, pendingFinish: index === state.queue.length });
+                             promoted: state.promoted, firstWrong: completed ? null : state.firstWrong, pendingFinish: index === state.queue.length }));
+    return saveProgress();
   }
   function loadSession(){
-    var s = readJSON(SESSION_KEY, null);
+    var s = device.session && JSON.parse(JSON.stringify(device.session));
     if(!s || !Array.isArray(s.queue) || !s.queue.length || typeof s.index !== "number" || s.index < 0 || s.index > s.queue.length) return null;
     /* 5.9.6 могла сохранить уже учтённую ошибку на текущем индексе. */
     if(s.index < s.queue.length && Array.isArray(s.results) && s.results.length === s.index + 1){ s.index++; s.firstWrong = null; s.pendingFinish = s.index === s.queue.length; }
     if(s.index === s.queue.length && !s.pendingFinish) return null;
     return s;
   }
-  function clearSession(){ removeKey(SESSION_KEY); }
+  function clearSession(){ device.session = null; return saveProgress(); }
   function resumeSession(){
     var s = loadSession();
     if(!s) return;
@@ -4367,7 +4513,9 @@
     var t = curTask(), ub = $("unknownBtn");
     if(!t || state.locked || t.quiz || state.screen !== "game") return;
     if(!ub.classList.contains("confirm")){
-      ub.classList.add("confirm"); ub.textContent = "Точно пропустить? Нажми ещё раз";
+      ub.classList.add("confirm");
+      ub.textContent = t.level === 1 && state.level === 1 && t.sub === "cmp" && settings.adapt && !TESTER
+        ? "Пропустить Меркурий? Нажми ещё раз" : "Точно пропустить? Нажми ещё раз";
       clearTimeout(skipConfirmTimer);
       skipConfirmTimer = setTimeout(function(){ ub.classList.remove("confirm"); ub.textContent = "🤔 Это мне пока незнакомо"; }, 4000);
       return;
@@ -4379,10 +4527,10 @@
     progress.skipped[key] = (progress.skipped[key] || 0) + 1;
     /* вид, который единственный на остановке, не прячем — просто даём другое задание */
     if(all.length > 1 || lv !== state.level) progress.unknown[key] = today();
-    saveProgress();
-    if(lv === state.level && all.length > 1 && !knownSubsLeft(lv).length){
+    if(lv === state.level && all.length > 1 && (!knownSubsLeft(lv).length || mercuryPaused(lv))){
       /* вся тема остановки пока незнакома — пролетаем мимо, без ошибок */
-      stopTimer(); clearSession();
+      stopTimer(); resetTyped(); coachReset(); delete t.coach;
+      state.taskEpoch++; clearSession();
       runScene("pass", { level: lv });
       return;
     }
@@ -4406,9 +4554,9 @@
   /* =========== итог серии =========== */
   function finish(){
     stopTimer();
-    clearSession();
     var pct = state.maxPoints ? state.earned / state.maxPoints : 0;
     if(state.quiz){
+      clearSession();
       state.quiz = false;
       runScene("home", { level: PLANETS.length, quizScore: state.results.filter(function(r){ return r.points > 0; }).length, quizTotal: state.queue.length });
       return;
@@ -4420,7 +4568,7 @@
     progress.series[lv] = (progress.series[lv] || 0) + 1;
     var passed = state.earned >= PASS * state.maxPoints - 1e-9;
     if(passed && !isStation(lv)) progress.reached = Math.max(progress.reached, Math.min(LEVELS.length, lv + 1));
-    saveProgress();
+    clearSession();
     var next = { key: passed ? "great" : "stuck", opts: { pct: pct, level: lv } };
     if(settings.breakMin && state.playMs >= settings.breakMin * 60000){
       runScene("rest", { level: lv, next: next });
@@ -4485,6 +4633,9 @@
   // Две самостоятельные попытки. Проверяем исходные числа, а не уровень
   // игрока или количество шагов Ани: 4 + 23 и 23 + 4 одинаково просты.
   function soloComparison(t, plan){
+    if(t.level === 1 && t.sub === "cmp" && !plan && t.signs &&
+       String(t.text).split(coachBlank).length === 2 &&
+       String(t.text).split(coachBlank).every(function(x){return /^\s*\d{1,2}\s*$/.test(x);})) return true;
     if(!plan || t.sub !== "cmp" || plan.limit > 30) return false;
     var first = plan.steps[0];
     if(first.bracket || first.parts.length !== plan.steps.length) return false;
@@ -4561,6 +4712,11 @@
     return !!c && coach === c && c.task === curTask() && state.taskEpoch === c.epoch &&
       state.screen === "game" && !state.locked;
   }
+  // Подсветка нужна только на экране. В копии остаётся исходное выражение.
+  function coachProblem(t){
+    if(t.level !== 1 || t.sub !== "cmp-br") return t.text;
+    return t.text.replace(/\(\d{1,3} [−+-] \d{1,3}\)/g,'<span class="coachFocus">$&</span>');
+  }
   function coachHide(){
     clearTimeout(coach.timer); coach.busy = false;
     stopAllSpeech();
@@ -4570,7 +4726,7 @@
     $("feedback").classList.remove("hidden");
     $("answerStars").classList.remove("hidden");
     $("taskSay").textContent = coach.say;
-    $("problem").innerHTML = coach.task.text;
+    $("problem").innerHTML = coachProblem(coach.task);
     $("prompt").innerHTML = coach.prompt;
     fitProblem();
   }
@@ -4653,7 +4809,10 @@
       return;
     }
     var sides = s.sides.map(function(text,i){
-      if(i !== s.side) return esc(text);
+      if(i !== s.side){
+        var done = p.steps.slice(0,n).some(function(prev){return prev.side === i;});
+        return done ? '<span class="coachDone">' + esc(text) + '</span>' : esc(text);
+      }
       return esc(text).replace(s.focus, '<span class="coachFocus">' + s.focus + '</span>');
     });
     $("problem").innerHTML = sides.join(" " + coachBlank + " ");
@@ -4687,7 +4846,7 @@
           b.disabled = true; mem.misses.push(v);
           $("coachModel").classList.add("again");
           $("coachTip").textContent = coachRetryTip(s);
-          if(settings.sound) speakAll("Попробуем ещё раз?");
+          if(settings.sound && coachInFront()) speakAll("Попробуем ещё раз?" + (coachSpeech(expr) ? " " + expr : ""));
           saveSession(); coachFocus("coachChoices"); return;
         }
         c.busy = true;
@@ -5450,7 +5609,7 @@
   }
   /* Локальная копия между двумя установками на iPhone / iPad.
      Не переносим режим тестировщика, версию, кэш и временное состояние мастерской. */
-  var copyKeys=[PROGRESS_KEY,SETTINGS_KEY,VOICE_KEY,SESSION_KEY], copyLimit=4*1024*1024;
+  var copyLimit=4*1024*1024;
   var copyUrl="",copyEpoch=0;
   function copyCheck(ok){if(!ok)throw Error("Копия повреждена или создана в другой версии игры.");}
   function copyObject(v){return !!v && typeof v==="object" && !Array.isArray(v);}
@@ -5495,7 +5654,7 @@
   function copyValidate(data){
     copyCheck(copyObject(data) && data.format==="kosmomatika-1" && typeof data.date==="string" && Number.isFinite(Date.parse(data.date)));
     var p=data.progress,opt=data.settings,v=data.voice,s=data.session;
-    copyCheck(copyObject(p) && p.v===3 && copyInt(p.reached,10) && p.reached>0 && copyInt(p.wallet,1e9) && copyNumber(p.earnedTotal,1e9));
+    copyCheck(copyObject(p) && !("_kosmoState" in p) && p.v===3 && copyInt(p.reached,10) && p.reached>0 && copyInt(p.wallet,1e9) && copyNumber(p.earnedTotal,1e9));
     copyCheck(typeof p.name==="string" && /^[a-zA-Zа-яА-ЯёЁ -]{0,20}$/.test(p.name));
     copyCheck(Array.isArray(p.mistakes) && p.mistakes.length<=100 && p.mistakes.every(function(m){return m && typeof m.d==="string";}));
     var model=freshProgress();
@@ -5568,23 +5727,7 @@
   function copyRestore(data){
     copyCheck(!TESTER && state.screen==="start");
     copyValidate(data);
-    var storage=window.localStorage;
-    var old=copyKeys.map(function(k){return storage.getItem(k);});
-    var values=[data.progress,data.settings,data.voice,data.session].map(function(v){return v===null?null:JSON.stringify(v);});
-    function put(i,raw){
-      if(raw===null)storage.removeItem(copyKeys[i]);else storage.setItem(copyKeys[i],raw);
-      if(storage.getItem(copyKeys[i])!==raw)throw Error("Не удалось сохранить файл.");
-    }
-    var changed=[];
-    try{
-      // Сначала уменьшающиеся записи, затем растущие. Не затрагиваем другие приложения сайта.
-      var order=[0,1,2,3].sort(function(i,j){return (values[i]||"").length-(old[i]||"").length-(values[j]||"").length+(old[j]||"").length;});
-      order.forEach(function(i){if(values[i]!==old[i]){changed.push(i);put(i,values[i]);}});
-    }catch(err){
-      var rolled=true;
-      changed.reverse().forEach(function(i){try{if(storage.getItem(copyKeys[i])!==old[i])put(i,old[i]);}catch(e){rolled=false;}});
-      throw Error(rolled?"Не хватает места или доступ к памяти закрыт. Старый прогресс сохранён.":"Ошибка записи. Не удаляй исходную игру и копию.");
-    }
+    if(!changeSave(data.progress,data.session,data.settings,data.voice,null,true)) throw Error(device.blocked || saveError);
   }
   function clearTransfer(){
     copyEpoch++;
@@ -5637,12 +5780,13 @@
       var msg="Копия от "+new Date(data.date).toLocaleString("ru-RU")+"\n"+(p.name || "Игрок")+" · "+planetById(p.reached).name+" · ⭐ "+p.wallet+
         (data.session?"\nЕсть незавершённая серия.":"")+"\n\nСейчас на устройстве — "+(progress.name || "Игрок")+" · "+planetById(progress.reached).name+" · ⭐ "+progress.wallet+
         "\nЗаменить местный прогресс и настройки данными из файла?";
+      if(device.recoverable) msg = "Сохранение на устройстве повреждено. Заменить его этой копией?\n" + msg.split("\n\n")[0];
       if(!window.confirm(msg)){note.textContent="Загрузка отменена. Данные не изменились.";return;}
       try{copyRestore(data);}catch(e){note.textContent=e.message;return;}
       stopAllSpeech();
       // Обновить сразу, даже если автономное приложение не может перезагрузить страницу.
-      progress=p;settings=data.settings;voicePref=data.voice;state.queue=[];state.index=0;
-      applyLook();syncSoundBtn();renderStart();openSheet();
+      progress=p;settings=data.settings;voicePref=data.voice;leaveSeries();
+      applyLook();syncSoundBtn();openSheet();
       $("copyNote").textContent="Готово! "+(p.name || "Игрок")+" · "+planetById(p.reached).name+" · ⭐ "+p.wallet+(data.session?". Серия доступна по кнопке «Продолжить».":".");
       if($("copyNote").scrollIntoView)$("copyNote").scrollIntoView({block:"nearest"});
     };
@@ -5701,6 +5845,11 @@
   function reviewRows(){
     return Object.keys(progress.reviews).map(function(k){
       var a = k.split("|"), lv = +a[0], sub = a[1], r = progress.reviews[k], pause = "";
+      if(lv === 1){
+        var active = mercuryDue(sub);
+        if(active) r = active;
+        else pause = "Выше текущей сложности";
+      }
       if(unknownSubs(lv).indexOf(sub) >= 0) pause = "Тема отложена";
       else if(availableSubs(lv).indexOf(sub) < 0) pause = "Выше текущей сложности";
       return { level:lv, sub:sub, due:r.due, stage:r.stage, pause:pause };
@@ -5718,6 +5867,7 @@
   }
   function updateReview(t, pts, key){
     var date = today(), r = progress.reviews[key];
+    if(t.level === 1) return mercuryReview(t,pts,key,date);
     if(pts < 1){
       progress.reviews[key] = {stage:0, due:addDays(date, 1)};
       return;
@@ -5823,12 +5973,17 @@
     var last = old && old.tier === tier && /^[01]{0,4}$/.test(old.recent) ? old.recent : "";
     last = (last + (pts === 1 ? "1" : "0")).slice(-4);
     var target = tier;
-    if(last === "1111"){
+    // Награда за правильный знак та же. Для перехода на Меркурии нужны
+    // два последних самостоятельных решения, включая текущее.
+    var confirmed = t.level !== 1 || (old && old.solo >= 1 && !(t.coach && t.coach.used));
+    if(last === "1111" && confirmed){
       if(!state.promoted[key]) target = Math.min(settings.range === 20 ? 0 : 2, tier + 1);
       if(target > tier) state.promoted[key] = true;
     }
     else if(last.slice(-3).split("0").length >= 3) target = Math.max(lowestSkillTier(t.sub), tier - 1);
-    progress.skills[key] = {tier:target, recent:target === tier ? (state.promoted[key] ? last.slice(-3) : last) : ""};
+    var record = {tier:target, recent:target === tier ? (state.promoted[key] ? last.slice(-3) : last) : ""};
+    if(t.level === 1) mercuryLearn(t,pts,old,record);
+    progress.skills[key] = record;
   }
   function makeTask(level, want){
     var base = tierOf(level);
@@ -5850,6 +6005,27 @@
   }
   function adaptPendingTask(t){
     if(!t || t.quiz || TESTER) return t;
+    if(t.level === 1 && t.presented) return t;
+    if(t.level === 1 && settings.adapt && t.adaptive && !t.again && !t.retry &&
+       state.level === 1 && state.queue[state.index] === t){
+      return mercuryNext(state.queue,state.index,false);
+    }
+    if(t.level === 1 && (t.again || t.retry) && t.mercuryKind){
+      if(!mercuryAllowed(t.mercuryKind,t.sub)){
+        // Пока задача ждала своей очереди, уровень или предел чисел снизился.
+        // Сохраняем дату. Другое упражнение не должно засчитываться как повтор.
+        return state.level === 1 && settings.adapt ? mercuryNext(state.queue,state.index,false) :
+          freshTask(state.level,null);
+      }
+      var tier = skillTier(1,t.sub);
+      if(t.mercuryLimit <= tierLimit(tier,1)){
+        t.skillTier = tier;
+        return t;
+      }
+      var similar = mercuryRemember(mercuryNew(t.mercuryKind));
+      ["review","reviewKind","again","retry"].forEach(function(k){if(t[k]) similar[k] = t[k];});
+      return similar;
+    }
     // При обновлении не выдаём ещё не решённые примеры из старого генератора.
     // renderTask оставляет начатую попытку с первым ошибочным ответом без замены.
     var oldMercury = t.level === 1 && (!t.mercuryLimit || t.mercuryLimit > settings.range);
@@ -5857,10 +6033,331 @@
        t.skillTier == null || t.skillTier === skillTier(t.level, t.sub))) return t;
     var next = freshTask(t.level, t.sub);
     if(next.sub !== t.sub) return t;
-    if(t.review) next.review = t.review;
+    // Ограничение «до 20» не погашает отложенный пример на большие числа.
+    if(t.review && !t.reviewKind) next.review = t.review;
     if(t.again) next.again = true;
     if(t.retry) next.retry = true;
     return next;
+  }
+  /* Меркурий. Номер шага описывает освоенный приём внутри прежнего навыка.
+     В сохранениях остаются ключи 1|cmp и 1|cmp-br, уровень и четыре результата. */
+  var MERCURY_PATH = [
+    "numbers", "equal", "add10", "sub10", "add20", "sub20", "add30", "sub30",
+    "finishTen", "carry", "fromTen", "borrow", "pair", "pairOne", "pairBoth",
+    "tens50", "tens100", "roundSum", "roundPair"
+  ];
+  var MERCURY_BR = ["brFirst","brInside","brCross","brPair","brTens"];
+  function mercuryPath(sub){ return sub === "cmp-br" ? MERCURY_BR : MERCURY_PATH; }
+  function mercuryDouble(kind){ return ["pair","pairOne","pairBoth","roundPair","brPair","brTens"].indexOf(kind) >= 0; }
+  function mercuryLarge(kind){ return ["tens50","tens100","roundSum","roundPair","brTens"].indexOf(kind) >= 0; }
+  function mercuryStep(sub){
+    var rec = progress.skills["1|" + sub], step = mercurySavedStep(sub);
+    if(settings.range !== 20 || sub !== "cmp") return step;
+    // Отдельно запоминаем практику до 20. После снятия ограничения
+    // первыми возвращаются пропущенные вычисления с третьим десятком.
+    if(rec && Number.isInteger(rec.step20) && rec.step20 >= 0 && rec.step20 <= 15)
+      step = Math.max(step,rec.step20);
+    return step === 6 || step === 7 ? 8 : step;
+  }
+  function mercurySavedStep(sub){
+    var key = "1|" + sub, rec = progress.skills[key], stats = progress.stats[key];
+    if(rec && Number.isInteger(rec.step) && rec.step >= 0 && rec.step <= mercuryPath(sub).length) return rec.step;
+    // В старом профиле оставляем освоенные уровни. У новичка нет ни оценок, ни статистики.
+    var tier = learnedTier(1,sub);
+    if(sub === "cmp-br") return tier > 0 ? (tier === 2 ? 5 : 4) : Math.min(3, (stats && stats.first) || 0);
+    if(tier >= 0) return [12,16,19][tier];
+    return stats && stats.n ? Math.max(2, Math.min(11, stats.first || 0)) : 0;
+  }
+  function mercuryCeiling(sub,tier){
+    if(sub === "cmp-br") return tier === 0 ? 2 : tier === 1 ? 3 : 4;
+    return tier < 0 ? 11 : tier === 0 ? 14 : tier === 1 ? 15 : 18;
+  }
+  function mercuryLearn(t,pts,old,out){
+    var solo = pts === 1 && !(t.coach && t.coach.used);
+    var step = mercuryStep(t.sub), route = mercuryPath(t.sub);
+    if(solo && t.mercuryKind === route[step]) step++;
+    if(out.tier < t.skillTier) step = Math.min(step, mercuryCeiling(t.sub,out.tier));
+    if(settings.range === 20 && t.sub === "cmp"){
+      out.step20 = Math.min(15,step);
+      out.step = Math.max(mercurySavedStep("cmp"), Math.min(6,step));
+    } else out.step = step;
+    out.solo = solo && out.tier === t.skillTier ? (old && old.solo >= 1 ? 2 : 1) : 0;
+  }
+
+  /* Создаём выражение от его результата. Это даёт все три знака без
+     подбора случайных задач до тех пор, пока что-нибудь совпадёт. */
+  function mercuryInt(min,max){ return min + rnd(max - min + 1); }
+  function mercuryNumber(v){ return {t:String(v), v:v, ex:false}; }
+  function mercuryOp(a,op,b){
+    return {t:a + " " + op + " " + b, v:opApply(a,op,b), ex:true};
+  }
+  function mercuryEasy(v,cap){
+    var u = v % 10, room = Math.min(cap - v, 9 - u);
+    if(u > 0 && (!room || rnd(2))){
+      var b = mercuryInt(1,u);
+      return mercuryOp(v-b,"+",b);
+    }
+    if(room > 0){
+      var d = mercuryInt(1,room);
+      return mercuryOp(v+d,M,d);
+    }
+    return mercuryOp(v-3,"+",3);
+  }
+  // 11…18 или 21…28. Сумма обязательно пересекает границу десятка.
+  function mercuryCarry(v){
+    var b = mercuryInt(v % 10 + 1,9);
+    return mercuryOp(v-b,"+",b);
+  }
+  function mercuryBorrow(v){
+    var b = mercuryInt(11 - v % 10,9);
+    return mercuryOp(v+b,M,b);
+  }
+  function mercuryRound(v,cap,split){
+    if(split){
+      var a = mercuryInt(1,v/10-1)*10 - 5;
+      return mercuryOp(a,"+",v-a);
+    }
+    if(v < cap && rnd(2)){
+      var d = 10*mercuryInt(1,(cap-v)/10);
+      return mercuryOp(v+d,M,d);
+    }
+    var b = 10*mercuryInt(1,v/10-1);
+    return mercuryOp(v-b,"+",b);
+  }
+  function mercuryExpression(kind,cap){
+    var v, a, b, x, limit = Math.min(cap,30);
+    switch(kind){
+      case "numbers": case "equal": return mercuryNumber(mercuryInt(1,9));
+      case "add10": case "sub10":
+        a = mercuryInt(3,9); b = mercuryInt(1,a-1);
+        return kind === "add10" ? mercuryOp(a-b,"+",b) : mercuryOp(a,M,b);
+      case "add20": case "sub20": case "add30": case "sub30":
+        a = (limit === 30 && kind.indexOf("30") >= 0 ? 20 : 10) + mercuryInt(2,9);
+        b = mercuryInt(1,a%10-1);
+        return kind.indexOf("add") === 0 ? mercuryOp(a-b,"+",b) : mercuryOp(a,M,b);
+      case "finishTen":
+        v = 10*mercuryInt(1,limit/10); b = mercuryInt(1,9);
+        return mercuryOp(v-b,"+",b);
+      case "carry": case "pairOne": case "pairBoth":
+        return mercuryCarry(10*mercuryInt(1,limit/10-1)+mercuryInt(1,8));
+      case "fromTen": return mercuryOp(10*mercuryInt(2,limit/10),M,mercuryInt(1,9));
+      case "borrow": return mercuryBorrow(10*rnd(limit/10-1)+mercuryInt(2,9));
+      case "pair": return mercuryEasy(mercuryInt(3,Math.min(18,limit)),limit);
+      case "brFirst":
+        a = mercuryInt(2,6); b = mercuryInt(1,8-a);
+        x = mercuryOp(a,"+",b); v = mercuryInt(1,10-x.v);
+        return {t:"("+x.t+") + "+v,v:x.v+v,ex:true};
+      case "brInside": case "brCross": case "brPair":
+        x = mercuryOp(mercuryInt(1,4),"+",mercuryInt(1,4));
+        a = kind === "brInside" ? 10+mercuryInt(x.v,9) : 10+mercuryInt(1,x.v-1);
+        return {t:a+" "+M+" ("+x.t+")",v:a-x.v,ex:true};
+      case "brTens":
+        v = 10*mercuryInt(4,cap/10);
+        x = mercuryRound(v-10,cap,false);
+        return {t:"("+x.t+") + 10",v:v,ex:true};
+      default:
+        limit = kind === "tens50" ? 50 : cap;
+        v = 10 * mercuryInt(kind === "tens100" ? 6 : 4, limit/10);
+        return mercuryRound(v,limit,kind === "roundSum" || (kind === "roundPair" && rnd(2)));
+    }
+  }
+  function mercuryGenerate(kind,cap,avoidSign){
+    var large = mercuryLarge(kind), L = mercuryExpression(kind,cap);
+    var min = large ? 30 : kind === "pairBoth" ? 11 : 0;
+    var max = large ? (kind === "tens50" ? 50 : cap) : Math.min(cap,30);
+    if(kind === "numbers" || kind === "equal" || kind === "add10" || kind === "sub10" || kind === "brFirst") max = 10;
+    if(kind === "add20" || kind === "sub20" || kind === "pair") max = 20;
+    var same = kind === "equal" || (kind !== "numbers" && rnd(3) === 0);
+    var options = (large ? [-10,10] : [-3,-2,-1,1,2,3]).map(function(d){return L.v+d;})
+      .filter(function(v){ return v >= min && v <= max && (kind !== "pairBoth" || (v%10 >= 1 && v%10 <= 8)); });
+    var target = same ? L.v : pick(options);
+    var R = mercuryNumber(target);
+    if(kind === "pairBoth") R = mercuryCarry(target);
+    else if(kind === "roundPair" || kind === "brTens") R = mercuryRound(target,cap,false);
+    else if(mercuryDouble(kind)) R = mercuryEasy(target,Math.min(cap,30));
+    if(L.ex && L.t === R.t){
+      // Для равенства берём другое разложение, сохраняя нужный приём.
+      if(kind === "pairBoth"){
+        var other = pick(options); R = mercuryCarry(other);
+      } else if(kind === "roundPair") R = mercuryRound(target,cap,true);
+      else R = mercuryEasy(pick(options),Math.min(cap,30));
+    }
+    if(rnd(2)){var swap=L;L=R;R=swap;}
+    if(L.v !== R.v && (L.v > R.v ? ">" : "<") === avoidSign){var tmp=L;L=R;R=tmp;}
+    var t = mercuryComparison(L,R,cap,MERCURY_BR.indexOf(kind)>=0);
+    t.level = 1; t.mercuryKind = kind; t.skillTier = skillTier(1,t.sub); t.adaptive = !!settings.adapt;
+    return t;
+  }
+
+  // Для старых очередей определяем приём из действий до разбиения Аней.
+  function mercuryKind(t){
+    if(mercuryPath(t.sub).indexOf(t.mercuryKind) >= 0) return t.mercuryKind;
+    var plan = coachPlan(t);
+    if(!plan) return t.sub === "cmp-br" ? "brFirst" : "numbers";
+    var ops = plan.steps.filter(function(s){return !s.part;});
+    var two = ops.some(function(s){return s.side !== ops[0].side;});
+    function crosses(s){ return s.op === "+" ? s.a%10+s.whole%10 > 10 : s.a%10 < s.whole%10; }
+    var n = ops.filter(crosses).length, s = ops[0];
+    if(t.sub === "cmp-br") return plan.limit > 30 ? "brTens" : two ? "brPair" : n ? "brCross" :
+      (s.sides[s.side][0] === "(" ? "brFirst" : "brInside");
+    if(plan.limit > 30) return two ? "roundPair" : s.a%10 ? "roundSum" :
+      Math.max(s.a,s.whole,plan.a,plan.b) > 50 ? "tens100" : "tens50";
+    if(two) return n === 2 ? "pairBoth" : n ? "pairOne" : "pair";
+    if(n) return s.op === "+" ? "carry" : s.a%10 ? "borrow" : "fromTen";
+    if(s.op === "+" && (s.a+s.whole)%10 === 0) return "finishTen";
+    var high = Math.max(s.a,s.whole,plan.a,plan.b);
+    return (s.op === "+" ? "add" : "sub") + (high <= 10 ? "10" : high <= 20 ? "20" : "30");
+  }
+  function mercuryNew(kind,avoid){
+    var sub = MERCURY_BR.indexOf(kind) >= 0 ? "cmp-br" : "cmp";
+    var cap = tierLimit(skillTier(1,sub),1);
+    var t, best, score = -1;
+    for(var i=0;i<36;i++){
+      t = mercuryGenerate(kind,cap,avoid);
+      var key = seenKey(t);
+      var quality = (state.local[key] ? 0 : 4) + (avoid && t.res === avoid ? 0 : 2) + (progress.seen[key] ? 0 : 1);
+      if(quality > score){ best = t; score = quality; }
+      if(score === 7) break;
+    }
+    return best;
+  }
+  function mercuryRemember(t){
+    var key = seenKey(t);
+    state.local[key] = 1; progress.seen[key] = 1;
+    return prepare(t);
+  }
+  function mercuryAllowed(kind,sub){
+    if(mercuryPath(sub).indexOf(kind) < 0) return false;
+    var cap = tierLimit(skillTier(1,sub),1);
+    if(cap === 20 && (kind === "add30" || kind === "sub30")) return false;
+    if(mercuryDouble(kind) && skillTier(1,sub) === lowestSkillTier(sub)) return false;
+    return !mercuryLarge(kind) || cap >= (kind === "tens50" ? 50 : 100);
+  }
+  function mercuryDue(sub){
+    var r = progress.reviews["1|" + sub];
+    if(!r) return null;
+    return [r].concat(Array.isArray(r.more) ? r.more : []).find(function(item){
+      return item && isFinite(dayNumber(item.due)) && (!item.kind || mercuryAllowed(item.kind,sub));
+    }) || null;
+  }
+  function mercuryRepeat(sub,due){
+    var r = mercuryDue(sub);
+    if(!r || !r.kind) return freshTask(1,sub);
+    var t = mercuryRemember(mercuryNew(r.kind,r.sign));
+    if(due) t.reviewKind = r.kind;
+    return t;
+  }
+
+  /* Решаем, что предложить перед показом. Уже начатый пример не меняется.
+     Считаем ограничения по самой очереди, чтобы они переживали паузу и перенос. */
+  function mercuryNext(q,i,planned){
+    var before = q.slice(0,i), known = knownSubsLeft(1);
+    var cmp = mercuryStep("cmp"), br = mercuryStep("cmp-br");
+    var ceiling = mercuryCeiling("cmp",skillTier(1,"cmp"));
+    var brCeiling = mercuryCeiling("cmp-br",skillTier(1,"cmp-br"));
+    var slots = before.filter(function(t){return !t.again && !t.retry;});
+    var seenBr = before.filter(function(t){return t.sub === "cmp-br";}).length;
+    var doubles = before.filter(function(t){return mercuryDouble(mercuryKind(t));}).length;
+    var prev = before[i-1], after = q[i+1];
+    var prevBr = prev && prev.sub === "cmp-br";
+    var lastDouble = prev && mercuryDouble(mercuryKind(prev));
+    var fixed = q.slice(i+1).filter(function(t){return t.again || t.retry;});
+    seenBr += fixed.filter(function(t){return t.sub === "cmp-br";}).length;
+    var room = doubles + fixed.filter(function(t){return mercuryDouble(mercuryKind(t));}).length < 2 && !lastDouble;
+    var onlyBr = known.length === 1 && known[0] === "cmp-br";
+    var allowBr = known.indexOf("cmp-br") >= 0;
+    var kind;
+    // Раскладываем первую очередь предполагая успех. Перед показом повторно
+    // сверяемся с фактическими ответами, в том числе после перезапуска.
+    if(planned){
+      cmp += slots.filter(function(t){return t.sub === "cmp" && !t.warmup;}).length;
+      br += slots.filter(function(t){return t.sub === "cmp-br";}).length;
+    }
+    var readyBr = cmp >= 15 || mercuryStep("cmp-br") > 0;
+    var brSlot = i > 0 && !prevBr && !(after && (after.again || after.retry) && after.sub === "cmp-br") &&
+      seenBr < 2 && (seenBr === 0 ? i >= 2 : i >= 5);
+    var warmup = !i && cmp >= 8 && !onlyBr;
+    if(warmup) kind = pick(["add20","sub20","finishTen"]);
+    else if(onlyBr || (allowBr && readyBr && brSlot && !lastDouble)){
+      var bracketIndex = Math.min(br,brCeiling);
+      if(cmp < MERCURY_PATH.length && bracketIndex > 3) bracketIndex = 3;
+      if(!room && bracketIndex >= 3) bracketIndex = 2;
+      kind = MERCURY_BR[br >= MERCURY_BR.length && bracketIndex === 4 ? pick([1,2,3,4]) : bracketIndex];
+    } else {
+      if(settings.range === 20 && (cmp === 6 || cmp === 7)) cmp = 8;
+      var index = Math.min(cmp,ceiling);
+      if(index === 15 && allowBr && br < 4 && cmp === 15) index = 14;
+      kind = MERCURY_PATH[index];
+      if(cmp >= MERCURY_PATH.length || (index < cmp && index >= 11)){
+        var pool = MERCURY_PATH.slice(8,index+1).filter(function(k){return !mercuryDouble(k) || room;});
+        kind = pick(pool);
+      }
+      if(mercuryDouble(kind) && !room) kind = pick(["carry","fromTen","borrow"]);
+    }
+    // Между ошибкой и её проверкой даём знакомую задачу. Не заполняем
+    // паузу двумя копиями того же приёма до «Ещё раз похожее».
+    if(!onlyBr && fixed.some(function(x){return x.retry && x.mercuryKind === kind;})){
+      kind = cmp < 3 ? "numbers" : cmp < 6 ? "add10" : pick(["sub10","add20","sub20"]);
+    }
+    // Начатую задачу и повтор здесь не заменяем.
+    var old = q[i];
+    if(old && old.mercuryKind === kind && old.skillTier === skillTier(1,old.sub) &&
+       old.mercuryLimit === tierLimit(old.skillTier,1)) return old;
+    var t = mercuryNew(kind);
+    if(warmup) t.warmup = true;
+    return mercuryRemember(t);
+  }
+
+  // Каждому приёму оставляем свою дату. Раньше вторая ошибка того же
+  // навыка могла вытеснить первую. Один вид занимает одно место в серии.
+  function mercuryReview(t,pts,key,date,confirmation){
+    var current = progress.reviews[key], kind = mercuryKind(t);
+    var list = current ? [current].concat(Array.isArray(current.more) ? current.more : []) : [];
+    list = list.filter(function(r){
+      return r && [0,1,2].indexOf(r.stage) >= 0 && isFinite(dayNumber(r.due));
+    }).map(function(r){return {stage:r.stage,due:r.due,kind:r.kind,sign:r.sign,guided:!!r.guided};});
+    if(confirmation){
+      if(list.some(function(x){return x.kind === kind;})) return;
+      list.push({kind:kind,sign:t.res,stage:0,due:addDays(date,1),guided:true});
+    } else if(pts < 1){
+      list = list.filter(function(r){return r.kind && r.kind !== kind;});
+      list.unshift({kind:kind,sign:t.res,stage:0,due:addDays(date,1)});
+    } else {
+      if(!current || !t.review || t.review > date) return;
+      var index = list.findIndex(function(x){return x.due === t.review && x.kind === t.reviewKind;});
+      if(index < 0) return;
+      var r = list.splice(index,1)[0];
+      if(t.coach && t.coach.used){
+        r.due = addDays(date,1); r.kind = kind; r.sign = t.res; list.push(r);
+      } else if(r.stage < 2 && !r.guided){
+        r.stage++; r.sign = t.res; r.kind = kind;
+        r.due = addDays(date,r.stage === 1 ? 2 : 4);
+        list.push(r);
+      }
+    }
+    list.sort(function(x,y){return x.due === y.due ? 0 : x.due < y.due ? -1 : 1;});
+    if(!list.length){ delete progress.reviews[key]; return; }
+    var first = list.shift();
+    if(list.length) first.more = list;
+    progress.reviews[key] = first;
+  }
+  function mercuryRetry(t,slots){
+    var kind = mercuryKind(t), q = state.queue;
+    if(!mercuryAllowed(kind,t.sub)) return false;
+    for(var i=0;i<slots.length;i++){
+      var j = slots[i];
+      if(q[j].again || q[j].retry) continue;
+      if(t.sub === "cmp-br" && (q[j-1].sub === "cmp-br" || (q[j+1] && q[j+1].sub === "cmp-br" &&
+         (q[j+1].again || q[j+1].retry)))) continue;
+      var other = q.filter(function(x,k){return k !== j && (k <= state.index || x.again || x.retry);});
+      if(t.sub === "cmp-br" && other.filter(function(x){return x.sub === "cmp-br";}).length >= 2) continue;
+      if(mercuryDouble(kind) && other.filter(function(x){return mercuryDouble(mercuryKind(x));}).length >= 2) continue;
+      var nt = mercuryNew(kind,t.res);
+      if(q.some(function(x){return seenKey(x) === seenKey(nt);})) continue;
+      nt.retry = true; q[j] = mercuryRemember(nt);
+      return true;
+    }
+    return false;
   }
   /* =================== Ангар: цвета ракеты и скафандра за звёзды =================== */
   /* Перекраска картинок: слой по маске + матрица цвета (яркость × цвет). k — нормировка яркости слоя. */
@@ -6953,7 +7450,7 @@
     loadVoices();
     if(window.speechSynthesis.addEventListener) window.speechSynthesis.addEventListener("voiceschanged", function(){ loadVoices(); fillVoiceSelect(); });
   }
-  var voicePref = readJSON(VOICE_KEY, {});
+  var voicePref = device.voice;
   /* Safari (iPhone, iPad, Mac) часто отдаёт один и тот же голос несколько раз — показываем каждый один раз,
      а одноимённые разные голоса подписываем: улучшенный, обычный, сетевой */
   function vKey(v){ return v.voiceURI || (v.name + "|" + v.lang); }
@@ -7441,7 +7938,7 @@
     e.preventDefault();
     if(speakerOn){ stopAllSpeech(); return; }
     /* кнопка динамика — явная просьба о звуке: включаем его */
-    if(!settings.sound){ settings.sound = true; writeJSON(SETTINGS_KEY, settings); syncSoundBtn(); }
+    if(!settings.sound){ settings.sound = true; saveSettings(); syncSoundBtn(); }
     var target = b.getAttribute("data-say-for");
     var raw = target && $(target) ? $(target).textContent : "";
     if(raw) speakAll(raw);
@@ -7730,6 +8227,7 @@
   /* ---------- настройки ---------- */
   var sheet = $("settings"), report = $("report");
   function openSheet(){
+    resetTyped();
     syncTransfer();
     $("optTimer").checked = !!settings.timer;
     $("optSound").checked = !!settings.sound;
@@ -7741,13 +8239,17 @@
     $("optName").value = progress.name || "";
     $("optPlanet").value = "0";
     loadVoices(); fillVoiceSelect(); syncVoiceSliders(); syncClipSliders(); syncVoiceUi();
-    var ok = writeJSON("__probe__", { a:1 });
-    $("storageNote").textContent = ok ? "Прогресс и настройки сохраняются в этом браузере на этом устройстве."
-                                      : "Хранилище браузера недоступно: прогресс не сохранится.";
+    showStorageStatus();
     sheet.classList.remove("hidden");
     $("closeSettings").focus();
   }
-  function closeSheet(){ clearTransfer(); sheet.classList.add("hidden"); if(state.screen === "start") renderStart(); }
+  function closeSheet(){
+    clearTransfer(); sheet.classList.add("hidden");
+    if(state.screen === "start"){
+      renderStart();
+      if(window.tryApplyUpdate) window.tryApplyUpdate();
+    }
+  }
   $("openSettings").addEventListener("click", openSheet);
   $("closeSettings").addEventListener("click", closeSheet);
   sheet.addEventListener("click", function(e){ if(e.target === sheet) closeSheet(); });
@@ -7762,30 +8264,30 @@
 
   $("optTimer").addEventListener("change", function(){ settings.timer = this.checked; saveSettings(); $("timerWrap").classList.toggle("hidden", !settings.timer); });
   /* режим тестировщика */
+  function reloadTester(){
+    // Даже при задержке перезагрузки старая страница не должна перезаписать резерв.
+    device.blocked = "Режим изменён. Если игра не перезапустилась, открой её заново.";
+    showStorageStatus();
+    location.reload();
+  }
   function syncTester(){
     $("testerBadge").classList.toggle("hidden", !TESTER);
     if(TESTER){
       $("testerCtl").innerHTML = '<button class="btn ghost small" id="testerExit" type="button">Выйти и вернуть прогресс</button>';
       $("testerDsc").textContent = "Включён: все остановки открыты, под каждым заданием — панель с ответом и кнопками. При выходе прогресс ребёнка вернётся как был.";
       $("testerExit").addEventListener("click", function(){
-        try{
-          var b = localStorage.getItem(TESTER_BACKUP);
-          if(b){ var o = JSON.parse(b); if(o.p != null) localStorage.setItem(PROGRESS_KEY, o.p); else localStorage.removeItem(PROGRESS_KEY);
-                 if(o.s != null) localStorage.setItem(SESSION_KEY, o.s); else localStorage.removeItem(SESSION_KEY); }
-          localStorage.removeItem(TESTER_BACKUP); localStorage.removeItem(TESTER_KEY);
-        } catch(e){}
-        location.reload();
+        var saved = device.backup;
+        if(saved && changeSave(saved.p, saved.s, settings, voicePref, null)) reloadTester();
+        else $("testerDsc").textContent = device.blocked || saveError;
       });
     }
   }
   $("testerGo").addEventListener("click", function(){
     var msg = $("testerMsg");
     if(pwHash($("testerPw").value) !== TESTER_HASH){ msg.textContent = "Неверный пароль."; msg.classList.remove("hidden"); $("testerPw").value = ""; return; }
-    try{
-      localStorage.setItem(TESTER_BACKUP, JSON.stringify({ p: localStorage.getItem(PROGRESS_KEY), s: localStorage.getItem(SESSION_KEY) }));
-      localStorage.setItem(TESTER_KEY, "1");
-    } catch(e){}
-    location.reload();
+    if(TESTER) return;
+    if(changeSave(progress, device.session, settings, voicePref, {p:progress, s:device.session})) reloadTester();
+    else { msg.textContent = device.blocked || saveError; msg.classList.remove("hidden"); }
   });
   $("testerPw").addEventListener("keydown", function(e){ if(e.key === "Enter"){ e.preventDefault(); $("testerGo").click(); } });
   document.addEventListener("click", function(e){
@@ -7828,15 +8330,15 @@
   });
   $("optBreak").addEventListener("change", function(){ settings.breakMin = Number(this.value); saveSettings(); });
   $("optName").addEventListener("change", function(){ setName(this.value); this.value = progress.name; });
-  $("optVoice").addEventListener("change", function(){ voicePref.uri = this.value || ""; voicePref.name = ""; writeJSON(VOICE_KEY, voicePref); fillVoiceSelect(); });
+  $("optVoice").addEventListener("change", function(){ voicePref.uri = this.value || ""; voicePref.name = ""; saveSettings(); fillVoiceSelect(); });
   function syncClipSliders(){
     $("optCPitch").value = String(clipPitch());
     $("optCRate").value = String(voicePref.crate || 1);
     $("cpitchVal").textContent = clipPitch().toFixed(2).replace(".", ",");
     $("crateVal").textContent = Number(voicePref.crate || 1).toFixed(2).replace(".", ",");
   }
-  $("optCPitch").addEventListener("input", function(){ voicePref.cpitch = Number(this.value); writeJSON(VOICE_KEY, voicePref); syncClipSliders(); });
-  $("optCRate").addEventListener("input", function(){ voicePref.crate = Number(this.value); writeJSON(VOICE_KEY, voicePref); syncClipSliders(); });
+  $("optCPitch").addEventListener("input", function(){ voicePref.cpitch = Number(this.value); saveSettings(); syncClipSliders(); });
+  $("optCRate").addEventListener("input", function(){ voicePref.crate = Number(this.value); saveSettings(); syncClipSliders(); });
   $("clipTest").addEventListener("click", function(){
     if(speakerOn){ stopAllSpeech(); return; }
     speakAll("Привет" + withName(", ") + "! Меня зовут Аня. Полетели к планетам!");
@@ -7848,8 +8350,8 @@
     $("pitchVal").textContent = Number(voicePref.pitch || 1).toFixed(2).replace(".", ",");
     $("rateVal").textContent = Number(voicePref.rate || 1.25).toFixed(2).replace(".", ",");
   }
-  $("optPitch").addEventListener("input", function(){ voicePref.pitch = Number(this.value); writeJSON(VOICE_KEY, voicePref); syncVoiceSliders(); });
-  $("optRate").addEventListener("input", function(){ voicePref.rate = Number(this.value); writeJSON(VOICE_KEY, voicePref); syncVoiceSliders(); });
+  $("optPitch").addEventListener("input", function(){ voicePref.pitch = Number(this.value); saveSettings(); syncVoiceSliders(); });
+  $("optRate").addEventListener("input", function(){ voicePref.rate = Number(this.value); saveSettings(); syncVoiceSliders(); });
   $("voiceTest").addEventListener("click", function(){
     if(speakerOn){ stopAllSpeech(); return; }
     speakAll("Привет" + withName(", ") + "! Меня зовут Аня. Полетели к планетам!", { tts:true });
@@ -7860,15 +8362,21 @@
     if(v > 0){ closeSheet(); audio(); startJourney(v); }
   });
   $("resetProgress").addEventListener("click", function(){
-    var keepName = progress.name;
-    progress = freshProgress();
-    progress.name = keepName;
-    saveProgress();
-    clearSession();
+    if(!window.confirm("Сбросить прогресс, звёзды и статистику? Текущая серия тоже исчезнет. Имя и настройки останутся.")) return;
+    var next = freshProgress();
+    next.name = progress.name;
+    if(!changeSave(next, null, settings, voicePref, device.backup)) return;
+    progress = next;
+    leaveSeries();
     applyLook();
-    renderStart();
-    $("storageNote").textContent = "Прогресс, звёзды и статистика сброшены: снова открыт только Меркурий, заставка покажется ещё раз.";
+    syncTransfer();
+    $("storageNote").textContent = "Прогресс сброшен. Имя и настройки сохранены.";
   });
+
+  $("retrySave").addEventListener("click", function(){
+    if(pendingSave && saveProgress()) $("storageNote").textContent = "Готово! Прогресс сохранён.";
+  });
+  showStorageStatus();
 
   function syncSoundBtn(){
     var b = $("soundBtn");
@@ -7912,7 +8420,7 @@
   }
 
   function tryApplyUpdate(){
-    if(!window.__updateReady) return;
+    if(!window.__updateReady || pendingSave || device.blocked) return;
     var sceneOpen = !$("scene").classList.contains("hidden");
     var sheetOpen = !!document.querySelector(".sheet:not(.hidden)");
     if(state.screen !== "start" || sceneOpen || sheetOpen || speakerOn) return;   /* применим, когда вернёмся на главный */
@@ -7926,7 +8434,7 @@
     var key = "schet-kosmos-version", was = null;
     try{ was = localStorage.getItem(key); localStorage.setItem(key, APP_VERSION); }catch(e){}
     if(was && was !== APP_VERSION){
-      var n = document.createElement("div"); n.className = "updToast"; n.textContent = "Игра обновлена до версии " + APP_VERSION + ". Весь прогресс на месте.";
+      var n = document.createElement("div"); n.className = "updToast"; n.textContent = "Игра обновлена до версии " + APP_VERSION + ".";
       document.body.appendChild(n);
       setTimeout(function(){ n.classList.add("go"); }, 50);
       setTimeout(function(){ n.classList.remove("go"); setTimeout(function(){ n.remove(); }, 600); }, 5000);
