@@ -605,7 +605,7 @@
   #scene .sceneBtns{display:flex;justify-content:center}
 }
 
-  /* Меркурий. Не перекрываем исходное задание диалогом. */
+  /* Меркурий и Сатурн. Не перекрываем исходное задание диалогом. */
   .coachOpen,.coachBox button{
     appearance:none;cursor:pointer;font:inherit;color:var(--ink);
     border:1px solid rgba(143,203,255,.46);min-height:44px;touch-action:manipulation;
@@ -638,6 +638,12 @@
   #coachPosition{color:#b7d8ff;font-weight:650;font-size:.91rem}
   #coachTitle{font-size:1.22rem;font-weight:800}
   #coachClose{border-radius:1.2rem;background:#1d2d56;padding:.3rem .8rem;font-size:.95rem;font-weight:650;white-space:nowrap}
+  #coachDetail{
+    display:block;margin:.68rem auto 0;border-radius:1.35rem;
+    color:#daf3ff;background:#213e73;font-size:1rem;font-weight:700;padding:.32rem 1.1rem;
+  }
+  #coachDetail:hover{background:#345395;border-color:#abe1ff}
+  #coachEq .coachDone{color:#82f7cf}
   .coachWork{margin-top:.55rem;line-height:1.18}
   #coachSplit{font-size:1.19rem;letter-spacing:.03em;color:#c3d8ff;font-weight:700}
   #coachSplit .coachDone,.problem .coachDone{color:#82f7cf}
@@ -1448,6 +1454,7 @@
           </div>
           <div id="coachChoices" role="group" aria-label="Выбери число"></div>
           <div id="coachTip" role="status"></div>
+          <button type="button" class="hidden" id="coachDetail" aria-controls="coachModel">Показать по шагам</button>
         </section>
         <div class="starsRow hidden" id="answerStars"></div>
         <button class="coachOpen hidden" id="coachOpen" type="button" aria-controls="coachBox">
@@ -1935,7 +1942,7 @@
 
 <script>
   /* номер версии — виден внизу настроек; при каждой выдаче менять */
-  var APP_VERSION = "5.13.6", APP_DATE = "31.12.2026";
+  var APP_VERSION = "5.13.7", APP_DATE = "01.01.2027";
 (function(){
   "use strict";
 
@@ -2740,11 +2747,11 @@
     for(var g=0; out.length < n && g < 80; g++){ var f = filler(); if(f != null && out.indexOf(f) === -1) out.push(f); }
     return shuffle(out);
   }
-  function makeMeasure(max, tier, want){
+  function makeMeasure(max, tier, want, challenge){
     var kind = want || (function(){ var r = Math.random(); return r < .4 ? "clock" : (r < .7 ? "length" : "coins"); })();
     if(kind === "clock"){
       var h = 1 + rnd(12);
-      var m = tier === 0 ? pick([0, 30]) : (tier === 1 ? pick([0,15,30,45]) : (Math.random() < .4 ? pick([0,15,30,45]) : 5 * rnd(12)));
+      var m = challenge ? challenge.minutes : tier === 0 ? pick([0, 30]) : (tier === 1 ? pick([0,15,30,45]) : (Math.random() < .4 ? pick([0,15,30,45]) : 5 * rnd(12)));
       var right = fmtTime(h, m);
       var swapped = fmtTime(m === 0 ? 12 : m / 5, (h % 12) * 5);
       var cands = [swapped, fmtTime(h % 12 + 1, m), fmtTime(h, (m + 30) % 60), fmtTime(h === 1 ? 12 : h - 1, m), fmtTime(h, (m + 5) % 60)];
@@ -2755,16 +2762,16 @@
                solution:(m === 0 ? "Короткая стрелка на числе " + h + ", длинная — на 12" : "Короткая стрелка между " + h + " и " + (h % 12 + 1) + ", длинная показывает " + m + " " + plural(m, "минуту", "минуты", "минут")) + ". Сейчас " + right + "." };
     }
     if(kind === "length"){
-      var form = tier === 0 ? rnd(2) : (tier === 1 ? rnd(3) : rnd(4));
+      var form = challenge || tier === 0 ? rnd(2) : (tier === 1 ? rnd(3) : rnd(4));
       if(form === 0){
-        var dm = 1 + rnd(Math.floor((max - 9) / 10)), cm = 1 + rnd(9), val = dm * 10 + cm;
+        var dm = challenge ? challenge.dm : 1 + rnd(Math.floor((max - 9) / 10)), cm = challenge ? challenge.cm : 1 + rnd(9), val = dm * 10 + cm;
         return { sub:"length", text: dm + " дм " + cm + " см = ? см", res: val, long:true,
                  options: uniqueOpts(val, [dm + cm, cm * 10 + dm <= 99 ? cm * 10 + dm : null, val + 1, val - 1, val + 10], 4, function(){ return 1 + rnd(99); }),
                  prompt:"Сколько всего сантиметров?", say:"Сколько всего сантиметров?",
                  hint:"В 1 дециметре 10 сантиметров.", solution: dm + " дм = " + dm * 10 + " см, " + dm * 10 + " + " + cm + " = " + val + " см." };
       }
       if(form === 1){
-        var dm2 = 1 + rnd(Math.floor((max - 9) / 10)), cm2 = 1 + rnd(9), tot = dm2 * 10 + cm2;
+        var dm2 = challenge ? challenge.dm : 1 + rnd(Math.floor((max - 9) / 10)), cm2 = challenge ? challenge.cm : 1 + rnd(9), tot = dm2 * 10 + cm2;
         var right2 = dm2 + " дм " + cm2 + " см";
         return { sub:"length", text: tot + " см = ? дм ? см", res: right2, long:true,
                  options: uniqueOpts(right2, [cm2 + " дм " + dm2 + " см", (dm2 + 1) + " дм " + cm2 + " см", dm2 + " дм " + (cm2 === 9 ? 8 : cm2 + 1) + " см", tot + " дм"], 4,
@@ -2785,10 +2792,11 @@
                prompt: asDm ? "Сколько дециметров в метре?" : "Сколько сантиметров в метре?", say: asDm ? "Сколько дециметров в одном метре?" : "Сколько сантиметров в одном метре?",
                hint:"1 метр — это 10 дециметров, а 1 дециметр — это 10 сантиметров.", solution:"1 м = 10 дм = 100 см." };
     }
-    var cap = tier === 0 ? 20 : 50;
+    var cap = challenge ? Math.min(max,50) : (tier === 0 ? 20 : 50);
     for(var tries=0; tries<80; tries++){
       var n = 3 + rnd(tier === 0 ? 2 : 4), coins = [], sum = 0;
-      for(var i=0;i<n;i++){ var c = pick(tier === 0 ? [10,5,5,2,2,1,1] : [10,10,5,5,2,1]); coins.push(c); sum += c; }
+      if(challenge){ coins = challenge.coins; sum = coins.reduce(function(a,b){ return a+b; },0); }
+      else for(var i=0;i<n;i++){ var c = pick(tier === 0 ? [10,5,5,2,2,1,1] : [10,10,5,5,2,1]); coins.push(c); sum += c; }
       if(sum > cap || sum < 5) continue;
       shuffle(coins);
       var sorted = coins.slice().sort(function(x, y){ return y - x; });
@@ -2801,13 +2809,14 @@
   }
 
   /* ---------- Луна: периметр, линейка, фигуры ---------- */
-  function makeGeometry(max, tier, want){
+  function makeGeometry(max, tier, want, challenge){
     var kind = want || pick(["perim","perim","ruler","shapes"]);
     if(kind === "perim"){
-      var shape = tier === 0 ? pick(["rect","square"]) : pick(["rect","square","tri","rect"]);
+      var shape = challenge ? (challenge.tri ? "tri" : "rect") : tier === 0 ? pick(["rect","square"]) : pick(["rect","square","tri","rect"]);
       var sides, svg, name, U = 22;
       if(shape === "rect" || shape === "square"){
         var a = 2 + rnd(tier === 0 ? 5 : 8), b = shape === "square" ? a : 2 + rnd(tier === 0 ? 4 : 6);
+        if(challenge){ a = challenge.a; b = challenge.b; }
         if(shape === "rect" && a === b) b = a + 1;
         if(2 * (a + b) > max){
           if(shape === "square") a = b = Math.floor(max/4);
@@ -2825,6 +2834,7 @@
         svg += '</svg>';
       } else {
         var s1 = 3 + rnd(6), s2 = 3 + rnd(6), s3 = Math.max(Math.abs(s1 - s2) + 1, 3 + rnd(6));
+        if(challenge){ var tr = shuffle(challenge.tri); s1=tr[0]; s2=tr[1]; s3=tr[2]; }
         if(s3 >= s1 + s2) s3 = s1 + s2 - 1;
         sides = [s1, s2, s3];
         name = "треугольника";
@@ -2845,6 +2855,7 @@
     if(kind === "ruler"){
       var len = 2 + rnd(tier === 0 ? 6 : 8);
       var start = tier === 0 ? 0 : 1 + rnd(tier === 1 ? 3 : 5);
+      if(challenge){ start=challenge.start; len=challenge.len; }
       if(start + len > 12) start = 12 - len;
       var end = start + len, CM = 40, x0 = 24;
       var r = '<svg class="ruler" viewBox="0 0 ' + (x0 * 2 + 12 * CM) + ' 120" role="img" aria-label="Линейка и отрезок">' +
@@ -2865,11 +2876,16 @@
     }
     /* фигуры */
     var types = ["tri","quad","circle"], names = { tri:["треугольник","треугольника","треугольников"], quad:["четырёхугольник","четырёхугольника","четырёхугольников"], circle:["круг","круга","кругов"] };
-    var target = pick(types), cells = [], cnt = 0, cols = 5, rows = 2, CW = 70;
+    var target = pick(types), cells = [], cnt = 0, cols = 5, rows = challenge ? 3 : 2, CW = 70;
+    if(challenge){
+      var many = 4 + rnd(4), others = types.filter(function(s){ return s !== target; });
+      for(var j=0; j<cols*rows; j++) cells.push(j < many ? target : others[j%2]);
+      shuffle(cells);
+    }
     var colors = ["#4ea8ff","#ffd166","#39d98a","#ff6b81","#b18cff"];
     var g = '<svg class="geo" viewBox="0 0 ' + cols * CW + ' ' + rows * CW + '" role="img" aria-label="Фигуры">';
     for(var i=0;i<cols*rows;i++){
-      var tp = pick(types), cx = (i % cols) * CW + CW / 2, cy = Math.floor(i / cols) * CW + CW / 2, col = pick(colors), rot = rnd(40) - 20, sz = 18 + rnd(8);
+      var tp = challenge ? cells[i] : pick(types), cx = (i % cols) * CW + CW / 2, cy = Math.floor(i / cols) * CW + CW / 2, col = pick(colors), rot = rnd(40) - 20, sz = 18 + rnd(8);
       if(tp === target) cnt++;
       if(tp === "tri") g += '<polygon transform="translate(' + cx + ' ' + cy + ') rotate(' + rot + ')" points="0,' + (-sz) + ' ' + sz + ',' + (sz * .8).toFixed(0) + ' ' + (-sz) + ',' + (sz * .8).toFixed(0) + '" fill="' + col + '" opacity=".9"/>';
       else if(tp === "quad"){ var w = sz * (Math.random() < .5 ? 1.6 : 1.9), hh = sz * (Math.random() < .5 ? 1.6 : 1.1);
@@ -2887,14 +2903,15 @@
   }
 
   /* ---------- Марс: пропущенное число ---------- */
-  function makeMissing(max, tier, want){
+  function makeMissing(max, tier, want, challenge){
     for(var tries=0; tries<80; tries++){
       var useAdd = want ? want === "missing-add" : Math.random() < .5;
       var a, b, s;
-      if(useAdd){ a = 1 + rnd(max - 2); b = 1 + rnd(max - a); s = a + b; }
+      if(challenge){ a=challenge.a; b=challenge.b; s=useAdd ? a+b : a-b; }
+      else if(useAdd){ a = 1 + rnd(max - 2); b = 1 + rnd(max - a); s = a + b; }
       else { a = 3 + rnd(max - 2); b = 1 + rnd(a - 1); s = a - b; }
       if(s < 0 || s > max || a > max || b < 1) continue;
-      var blank = rnd(3);
+      var blank = rnd(challenge ? 2 : 3);
       var parts = [String(a), String(b), String(s)];
       var res = [a, b, s][blank];
       parts[blank] = '<span class="blank" id="blankCell"></span>';
@@ -2916,12 +2933,13 @@
   }
 
   /* ---------- Церера: столбик ---------- */
-  function makeColumn(max, tier, want){
+  function makeColumn(max, tier, want, challenge){
     var add = want ? want === "col-add" : Math.random() < .5;
-    var wantCarry = tier === 0 ? false : (Math.random() < (tier === 1 ? .5 : .8));
+    var wantCarry = challenge ? true : tier === 0 ? false : (Math.random() < (tier === 1 ? .5 : .8));
     for(var tries=0; tries<200; tries++){
       // При ограничении до 20 к двузначному числу добавляется однозначное.
       var a = 10 + rnd(max - 10), b = max === 20 ? 1 + rnd(9) : 10 + rnd(max - 10);
+      if(challenge){ a=challenge.a; b=challenge.b; }
       if(add){
         var sum = a + b; if(sum > max) continue;
         var carry = (a % 10) + (b % 10) >= 10;
@@ -3101,12 +3119,14 @@
             .replace(/\{([abc])\}/g, function(_, k){ return String(v[k]); });
   }
   var story2Deck = [];
-  function makeStory2(max){
+  function makeStory2(max, challenge){
     for(var tries=0; tries<120; tries++){
       if(!story2Deck.length) story2Deck = shuffle(STORY2.map(function(_, i){ return i; }));
       var tp = STORY2[story2Deck.pop()], a, b, c, r1, r2, sol, ch;
+      if(challenge && tries >= 20) tp = STORY2[0];
       if(tp.f === "seq"){
         a = 3 + rnd(max - 3); b = 1 + rnd(max - 1); c = 1 + rnd(max - 1);
+        if(challenge && tries >= 20){ a=max-6; b=7; c=9; }
         r1 = opApply(a, tp.ops[0] === "+" ? "+" : M, b); if(r1 < 1 || r1 > max) continue;
         r2 = opApply(r1, tp.ops[1] === "+" ? "+" : M, c); if(r2 < 0 || r2 > max) continue;
         if(tp.ops[0] === "−" && b >= a) continue;
@@ -3123,15 +3143,16 @@
         sol = "1) " + tp.who + ": " + a + " " + M + " " + b + " = " + r1 + ". 2) Вместе: " + a + " + " + r1 + " = " + r2 + ".";
         ch = [ jumpsExplain(a, M, b), jumpsExplain(a, "+", r1) ];
       }
+      if(challenge && (b < 3 || r1 < 3 || (tp.f === "seq" && (c < 3 || a===r2)) || r2 < 3 || Math.max(a,r1,r2) < max/2)) continue;
       return { sub:"st2", mode:"entry", text:"", res: r2, story: fillStory(tp.t, { a:a, b:b, c:c }),
                hint:"Это задача в два действия. Сначала найди то, чего не хватает, потом ответь на вопрос задачи.",
                solution: sol, explain:{ chain: ch } };
     }
     return makeStory(max, 0, "st-sum");
   }
-  function makeStory(max, tier, want){
+  function makeStory(max, tier, want, challenge){
     var two = want ? want === "st2" : Math.random() < [0, .3, .5][tier || 0];
-    if(two) return makeStory2(max);
+    if(two) return makeStory2(max,challenge);
     var kind = want ? want.replace("st-", "") : null;
     for(var tries=0; tries<80; tries++){
       var tpl;
@@ -3140,7 +3161,8 @@
       if(!tpl) return makeStory(max, tier, null);
       var K = STORY_KINDS[tpl.k], top = Math.min(max, tpl.cap || max);
       var a, d, res;
-      if(K.op === "+"){ a = 2 + rnd(top - 3); d = 1 + rnd(top - a); res = a + d; }
+      if(challenge){ var pair=challengePair(top,K.op === "+",false); a=pair.a; d=pair.b; res=opApply(a,K.op,d); }
+      else if(K.op === "+"){ a = 2 + rnd(top - 3); d = 1 + rnd(top - a); res = a + d; }
       else { a = 5 + rnd(top - 4); d = 2 + rnd(a - 3); res = a - d; }
       if(a < 1 || d < 1 || res < 1 || res > max || (K.op !== "+" && d >= a)) continue;
       var txt = tpl.t.replace("{a}", a).replace("{d}", d);
@@ -3157,10 +3179,10 @@
 
 
   /* ---------- Нептун: закономерности ---------- */
-  function makePattern(max){
+  function makePattern(max, challenge){
     var big = max >= 50;
     for(var tries=0; tries<200; tries++){
-      var kind = rnd(6), seq = [], res, rule, s, k, i;
+      var kind = challenge ? 2 + rnd(3) : rnd(6), seq = [], res, rule, s, k, i;
       if(kind === 0){ k = big ? pick([2,3,4,5,10]) : 2 + rnd(3); s = rnd(Math.max(1, max - 4*k)); for(i=0;i<4;i++) seq.push(s + i*k); res = s + 4*k; rule = "Каждый раз прибавляют " + k + "."; }
       else if(kind === 1){ k = big ? pick([2,3,4,5,10]) : 2 + rnd(3); s = 4*k + rnd(Math.max(1, max - 4*k + 1)); for(i=0;i<4;i++) seq.push(s - i*k); res = s - 4*k; rule = "Каждый раз вычитают " + k + "."; }
       else if(kind === 2){ s = 1 + rnd(Math.max(1, max - 10)); seq = [s, s+1, s+3, s+6]; res = s + 10; rule = "Прибавка растёт: прибавили 1, потом 2, потом 3. Значит, дальше прибавим 4."; }
@@ -3192,7 +3214,7 @@
     }
     return out + '</svg>';
   }
-  function makeMult(max, tier, want){
+  function makeMult(max, tier, want, challenge){
     var kind = want;
     if(!kind){
       var r = Math.random();
@@ -3200,16 +3222,16 @@
            : tier === 1 ? (r < .25 ? "mul-groups" : (r < .5 ? "mul-sum" : "mul-table"))
            : (r < .1 ? "mul-groups" : (r < .25 ? "mul-sum" : (r < .75 ? "mul-table" : "div")));
     }
-    var k = pick([2,3,4,5]);
+    var k = challenge ? challenge[0] : pick([2,3,4,5]);
     if(kind === "mul-groups"){
-      var g = 2 + rnd(tier === 0 ? 3 : 4), p = k * g, sum = Array(g).fill(k).join(" + ");
+      var g = challenge ? challenge[1] : 2 + rnd(tier === 0 ? 3 : 4), p = k * g, sum = Array(g).fill(k).join(" + ");
       return { sub:kind, html:true, visual:true, text: groupsSvg(k, g) + '<div class="subline">' + sum + ' = ' + k + ' ' + DOT + ' ' + g + ' = ?</div>', res: p,
                prompt:"Сколько всего звёздочек?", say:"По " + k + " взяли " + g + " " + plural(g, "раз", "раза", "раз") + ". Сколько всего звёздочек?",
                hint:"Сложи одинаковые слагаемые: по " + k + ", " + g + " " + plural(g, "раз", "раза", "раз") + ".",
                solution: sum + " = " + p + ", значит " + k + " " + DOT + " " + g + " = " + p + ".", explain:{ equal:{ k:k, n:g } } };
     }
     if(kind === "mul-sum"){
-      var n = 2 + rnd(tier === 0 ? 3 : 4);
+      var n = challenge ? challenge[1] : 2 + rnd(tier === 0 ? 3 : 4);
       if(Math.random() < .5){
         var s = Array(n).fill(k).join(" + "), right = k + " " + DOT + " " + n;
         return { sub:kind, text: s, long:true, res: right,
@@ -3226,7 +3248,7 @@
                solution: expr + " — это " + rs + " = " + (k * n) + ".", explain:{ equal:{ k:k, n:n } } };
     }
     if(kind === "mul-table"){
-      var m = 2 + rnd(tier >= 2 ? 8 : (tier === 0 ? 3 : 4)), prod = k * m, swap = Math.random() < .5;
+      var m = challenge ? challenge[1] : 2 + rnd(tier >= 2 ? 8 : (tier === 0 ? 3 : 4)), prod = k * m, swap = Math.random() < .5;
       var x1 = swap ? m : k, x2 = swap ? k : m;                     /* x1 · x2 — «по x1 взяли x2 раз» */
       var text = x1 + " " + DOT + " " + x2;
       var sol = x2 <= 5 ? text + " = " + Array(x2).fill(x1).join(" + ") + " = " + prod + "."
@@ -3238,7 +3260,7 @@
                solution: sol, explain:{ equal: x2 <= 5 ? { k:x1, n:x2 } : { k:x2, n:x1 } } };
     }
     /* деление: поровну на k частей */
-    var q = 2 + rnd(tier >= 2 ? 8 : (tier === 0 ? 3 : 4)), total = k * q, story = Math.random() < .5;
+    var q = challenge ? challenge[1] : 2 + rnd(tier >= 2 ? 8 : (tier === 0 ? 3 : 4)), total = k * q, story = Math.random() < .5;
     var qtxt;
     if(story){
       var it = pick([["звёздочку","звёздочки","звёздочек"],["конфету","конфеты","конфет"],["наклейку","наклейки","наклеек"]]);
@@ -3738,11 +3760,11 @@
      как в 5.9.7. Отпечаток служит только для подбора разнообразных примеров. */
   function compactSeen(key){
     if(key.length <= 160) return key;
-    var h = 2166136261, g = 5381;
+    var h = 2166136261, g = 5381, multiply = Math.imul;
     for(var i=0;i<key.length;i++){
       var ch = key.charCodeAt(i);
-      h = Math.imul(h ^ ch, 16777619);
-      g = Math.imul(g, 33) ^ ch;
+      h = multiply(h ^ ch, 16777619);
+      g = multiply(g, 33) ^ ch;
     }
     return key.split("|", 1)[0] + "|#" + key.length + ":" + (h >>> 0).toString(36) + ":" + (g >>> 0).toString(36);
   }
@@ -3756,7 +3778,7 @@
   }
   function prepare(t){
     if(!t.mode) t.mode = "pick";
-    if(t.mode === "pick" && !t.options) t.options = buildOptions(t.res, 4, t.skillTier == null ? maxOf(t.level) : tierLimit(t.skillTier,t.level));
+    if(t.mode === "pick" && !t.options) t.options = t.level===7 && !t.quiz ? saturnOptions(t) : buildOptions(t.res, 4, t.skillTier == null ? maxOf(t.level) : tierLimit(t.skillTier,t.level));
     return t;
   }
   /* «Это мне пока незнакомо»: такие виды заданий не даём 3 недели (или пока взрослый не вернёт их в отчёте) */
@@ -3802,28 +3824,31 @@
   function redoSubs(level){
     var r = progress.redo[level] || {}, known = knownSubsLeft(level);
     return Object.keys(r).filter(function(k){ return r[k] > 0 && known.indexOf(k) >= 0 &&
+      (level!==7 || !progress.reviews["7|"+k] || saturnDue(k)) &&
       (level !== 1 || !progress.reviews["1|" + k] || mercuryDue(k)); })
       .sort(function(x, y){ return r[y] - r[x]; });
   }
   function makeQueue(level){
     if(Object.keys(progress.seen).length > 4000) progress.seen = {};
     state.local = {};
-    var n = seriesLength(), q = [], daily = dueReviews(level, n), slots = [1, 4, 7];
+    var n = seriesLength(), q = [], daily = dueReviews(level, n), replay = replayLevel(level), slots = replay ? [1,0,7] : [1,4,7];
     var subs = redoSubs(level).filter(function(sub){
       return !daily.some(function(r){ return r.level === level && r.sub === sub; });
     });
     for(var i=0;i<n;i++){
       var slot = slots.indexOf(i), r = daily[slot], t;
       if(r){
-        t = r.level === 1 ? mercuryRepeat(r.sub,true) : freshTask(r.level, r.sub);
-        if(t.sub === r.sub){ t.review = r.due; t.again = true; }
+        t = r.level === 1 ? mercuryRepeat(r.sub,true) : r.level===7 ? saturnRepeat(r.sub,true) : freshTask(r.level, r.sub);
+        if(t && t.sub === r.sub){ t.review = r.due; t.again = true; }
         else t = freshTask(level, null);
       } else if(slot >= 0 && subs.length){
         var want = subs.shift();
-        t = level === 1 ? mercuryRepeat(want,false) : freshTask(level, want);
-        if(t.sub === want) t.again = true;
-      } else if(level === 1 && settings.adapt && !TESTER) t = mercuryNext(q,i,true);
-      else t = freshTask(level, null);
+        t = replay && i>=2 ? replayTask(level,q,i,want) : level === 1 ? mercuryRepeat(want,false) : level===7 ? saturnRepeat(want,false) : freshTask(level,want);
+        var scheduled=level===7 && saturnDue(want);
+        if(!t)t=replacementTaskForSlot(level,q,i,replay);
+        else if(t.sub===want && (!scheduled || !scheduled.kind || saturnKind(saturnParse(t))===scheduled.kind))t.again=true;
+      } else t=replacementTaskForSlot(level,q,i,replay);
+      if(replay)t.replay=true;
       q.push(t);
     }
     return q;
@@ -3853,9 +3878,10 @@
     renderTask();
     saveSession();
   }
-  // Скобки требуют обычного сравнения. Если оно отложено, не заменяем
+  // Скобкам предшествует базовый навык. Если он отложен, не заменяем
   // всю серию скобками. Вернуть тему раньше срока можно через отчёт.
   function mercuryPaused(level){
+    if(level===7 && !TESTER && !saturnUnlocked() && unknownSubs(7).indexOf("two")>=0)return true;
     return level === 1 && settings.adapt && !TESTER && unknownSubs(1).indexOf("cmp") >= 0;
   }
   function launchLevel(){
@@ -3999,6 +4025,7 @@
     var badge = t.again ? '<span class="badge">🔁 Повторяем</span>' : (t.retry ? '<span class="badge">🔁 Ещё раз похожее</span>' : "");
     if(t.review) badge = '<span class="badge">↻ Вспомним' +
       (t.level === state.level ? "" : " · " + esc(planetById(t.level).name)) + '</span>';
+    if(!badge && t.saturnPair===2 && state.queue[state.index-1] && state.queue[state.index-1].saturnPair===1)badge = '<span class="badge">Те же числа со скобками</span>';
     $("prompt").innerHTML = badge + esc(promptFor(t));
 
     var spoken;
@@ -4176,6 +4203,10 @@
     var j, slots = [], key = seenKey(t);
     for(j=state.index+3;j<state.queue.length;j++) slots.push(j);
     if(state.index+2<state.queue.length) slots.push(state.index+2);
+    if(t.level===7 || t.replay){
+      if(!plannedRetry(t,slots) && t.level===1 && t.coach && t.coach.used)mercuryReview(t,1,"1|"+t.sub,today(),true);
+      return;
+    }
     if(t.level === 1){
       if(!mercuryRetry(t,slots) && t.coach && t.coach.used)
         mercuryReview(t,1,"1|" + t.sub,today(),true);
@@ -4211,9 +4242,9 @@
     var fb = $("feedback");
     fb.className = "feedback ok";
     var label = pts === 1 ? "Верно! +1 ⭐" : (pts === 0.5 ? "Верно со второй попытки: +½ ⭐" : "Верно со второй попытки: +¼ ⭐");
-    fb.innerHTML = '<div class="big">' + label + '</div>' + (t.solution ? '<div class="hint">' + esc(t.solution) + '</div>' : "");
+    fb.innerHTML = '<div class="big">' + label + '</div>' + (t.solution ? '<div class="hint">' + esc(saturnFeedback(t)) + '</div>' : "");
     sfxOk();
-    nextTask(t.solution ? 1800 : 1000);
+    nextTask(t.saturnPair===2 ? 3800 : t.solution ? 1800 : 1000);
   }
   function finishTaskWrong(t, correctText, given){
     lockTask();
@@ -4235,7 +4266,7 @@
     ["answerStars","steps","entry"].forEach(function(id){ $(id).classList.add("hidden"); });
     var ex = $("explainBox");
     ex.innerHTML = '<div class="exTitle">Давай разберём</div>' + renderExplain(t) +
-                   (t.solution ? '<div class="exText">' + esc(t.solution) + '</div>' : "") +
+                   (t.solution ? '<div class="exText">' + esc(saturnFeedback(t)) + '</div>' : "") +
                    (labTopic(t) ? '<button class="labBtn" id="labPractice" type="button">Потренироваться с Аней</button>' : "") +
                    '<button class="btn exNext" id="nextBtn" type="button">Понятно, дальше →</button>';
     ex.classList.remove("hidden");
@@ -4537,8 +4568,8 @@
     var avoid = unknownSubs(lv);
     for(var i=state.index;i<state.queue.length;i++){
       if(i === state.index || (state.queue[i].level === lv && avoid.indexOf(state.queue[i].sub) >= 0)){
-        var nt = freshTask(state.level, null);
-        if(lv === state.level && all.length === 1 && i === state.index){ for(var k=0;k<5 && nt.sub === t.sub && seenKey(nt) === seenKey(t);k++) nt = freshTask(lv, null); }
+        var nt = replacementTask(state.queue,i,state.level);
+        if(!nt.replay && lv === state.level && all.length === 1 && i === state.index){ for(var k=0;k<5 && nt.sub === t.sub && seenKey(nt) === seenKey(t);k++) nt = freshTask(lv, null); }
         state.queue[i] = nt;
       }
     }
@@ -4577,7 +4608,7 @@
     runScene(next.key, next.opts);
   }
 
-  /* Аня помогает вычислить обе стороны. Сравнение, попытки и награду
+  /* Аня помогает сравнивать на Меркурии и считать на Сатурне. Попытки и награду
      по-прежнему обрабатывает основная игра. Для повторения важен t.level. */
   var coach = null;
   var coachBlank = '<span class="blank sign" id="blankCell"></span>';
@@ -4589,7 +4620,66 @@
     var cuts = jumpSteps(a, op, b).map(Math.abs);
     return cuts.length ? cuts : [0];
   }
+  // Сатурн: разбираем только первое действие. Последнее Лиза решает сама.
+  function saturnCoachPlan(t){
+    var q = saturnParse(t);
+    if(!q) return null;
+    var a = q.br ? q.y : q.x, op = q.br ? q.op2 : q.op1, b = q.br ? q.z : q.y;
+    var detail = !!(t.coach && t.coach.detail === true);
+    var parts = detail ? coachParts(a,op,b) : [b], remaining = b;
+    function formula(x, sign, y){ return x + " " + sign + " " + y; }
+    var first = formula(a,op,b);
+    var steps = parts.map(function(v,i){
+      var focus = formula(a,op,remaining), next = opApply(a,op,v);
+      var s = {a:a, op:op, b:v, value:next, whole:b, parts:parts, part:i,
+        focus:q.br ? "(" + focus + ")" : focus};
+      remaining -= v;
+      a = next;
+      return s;
+    });
+    return {saturn:q, detail:detail, steps:steps, first:first,
+      last:q.br ? formula(q.x,q.op1,q.mid) : formula(q.mid,q.op2,q.z),
+      limit:Math.max(q.x,q.y,q.z,q.mid,q.res) <= 20 ? 20 : Math.max(q.x,q.y,q.z,q.mid,q.res) <= 50 ? 50 : 100};
+  }
+  function coachDetail(){
+    var c = coach;
+    if(!coachCurrent(c) || !coachCounting() || c.busy || !c.plan.saturn || c.plan.detail) return;
+    var mem = c.task.coach;
+    mem.used = true;
+    mem.detail = true;
+    c.plan = saturnCoachPlan(c.task);
+    if(c.plan.steps.length > 1){ delete mem.choices; delete mem.misses; }
+    coachRender();
+    saveSession();
+  }
+  function saturnCoachRender(p, s){
+    var q = p.saturn, done = '<span class="coachDone">' + q.mid + '</span>';
+    var focus = s ? '<span class="coachFocus">' + s.focus + '</span>' : done;
+    // Подставляем только проверенные числа и знаки из разобранного задания.
+    $("problem").innerHTML = q.br ? q.x + " " + q.op1 + " " + focus : focus + " " + q.op2 + " " + q.z;
+    fitProblem();
+    if(!s){
+      $("coachTitle").textContent = "Закончи пример";
+      $("coachEq").innerHTML = p.first + " = " + done;
+      $("coachModel").innerHTML = "";
+      $("coachTip").textContent = "Подставили " + q.mid + ". Выбери ответ.";
+      coachFocus("answerStars");
+      coachSay(coachSpeech(p.last) ? p.last : "Посчитай и выбери правильный ответ.");
+      return;
+    }
+    $("coachTitle").textContent = s.part ? s.b % 10 === 0 ? "Теперь десятки" :
+      (s.op === "+" ? "Прибавь остаток" : "Вычти остаток") :
+      q.br ? "Сначала скобки" : "Начни слева";
+    if(!p.detail){
+      var cuts = coachParts(s.a,s.op,s.b);
+      $("coachDetail").textContent = cuts.length > 1 ? "Разбить на шаги" : "Показать на фишках";
+      $("coachDetail").classList.remove("hidden");
+    }
+  }
+
   function coachPlan(t){
+    if(t && t.level === 7 && !t.quiz && t.mode === "pick" && (t.sub === "two" || t.sub === "two-br"))
+      return saturnCoachPlan(t);
     if(!t || t.level !== 1 || t.quiz || !t.signs || t.mode !== "pick" ||
         (t.sub !== "cmp" && t.sub !== "cmp-br")) return null;
     // Та же грамматика для начатых в 5.11 игр. Никакого выполнения кода из сохранения.
@@ -4656,14 +4746,16 @@
 
   /* Каждая полоска вмещает десять звёзд. За пределами 30 используем
      компактные фишки-десятки и отдельно показываем неполный десяток. */
-  function coachModel(s){
+  function coachModel(s, saturn){
     var max = Math.max(s.a, s.value), min = Math.min(s.a, s.value), add = s.op === "+";
-    var tens = max > 30 && s.b % 10 === 0 && max % 10 === 0;
+    // Шаг в несколько десятков сохраняет единицы, например 67 − 50.
+    var tens = max > 30 && s.b % 10 === 0 && (saturn || max % 10 === 0);
     var packs = max > 30 && !tens ? Math.floor(min / 10) : 0;
-    var count = tens ? max / 10 : max - packs*10;
-    var keep = tens ? min / 10 : min - packs*10;
+    var count = tens ? Math.floor(max / 10) : max - packs*10;
+    var keep = tens ? Math.floor(min / 10) : min - packs*10;
     var rows = Math.max(1,Math.ceil(count / 10)), y0 = packs ? 26 : 0;
-    var svg = '<svg viewBox="0 0 302 ' + (rows*26+y0) + '" role="img" aria-label="Было ' + s.a +
+    var units = tens ? max % 10 : 0;
+    var svg = '<svg viewBox="0 0 302 ' + (rows*26+y0+(units ? 26 : 0)) + '" role="img" aria-label="Было ' + s.a +
       (add ? ', добавляем ' : ', убираем ') + s.b + '">';
     function row(y, n, fixed, big){
       var out = '<g transform="translate(0 ' + y + ')">';
@@ -4686,6 +4778,7 @@
     }
     if(packs) svg += row(0, packs, packs, true);
     for(var r=0;r<rows;r++) svg += row(y0+r*26, count-r*10, keep-r*10, tens);
+    if(units) svg += row(rows*26, units, units, false);
     return svg + '</svg>';
   }
   function coachLine(a, b, limit){
@@ -4726,7 +4819,8 @@
     $("feedback").classList.remove("hidden");
     $("answerStars").classList.remove("hidden");
     $("taskSay").textContent = coach.say;
-    $("problem").innerHTML = coachProblem(coach.task);
+    if(coach.plan.saturn) $("problem").textContent = coach.task.text;
+    else $("problem").innerHTML = coachProblem(coach.task);
     $("prompt").innerHTML = coach.prompt;
     fitProblem();
   }
@@ -4748,6 +4842,11 @@
     }
     coach = { task:t, plan:plan, epoch:state.taskEpoch, say:$("taskSay").textContent,
       prompt:$("prompt").innerHTML, busy:false };
+    if(plan.saturn && !state.attempts){
+      $("coachOpen").classList.add("hidden");
+      $("coachBox").classList.add("hidden");
+      return;
+    }
     if(t.coach && (!Number.isInteger(t.coach.step) || t.coach.step < 0 || t.coach.step > plan.steps.length)) delete t.coach;
     if(coachActive() || (!t.coach && state.attempts)) coachBegin();
     else $("coachOpen").classList.remove("hidden");
@@ -4763,6 +4862,10 @@
   function coachBegin(){
     if(!coachCurrent(coach) || coach.busy) return;
     var t = coach.task;
+    if(coach.plan.saturn){
+      if(!state.attempts) return;
+      resetTyped();
+    }
     if(!t.coach) t.coach = { step:0, used:false };
     t.coach.open = true;
     $("coachOpen").classList.add("hidden");
@@ -4791,12 +4894,16 @@
     $("feedback").classList.add("hidden");
     $("answerStars").classList.toggle("hidden",!!s);
     $("coachPosition").textContent = "Шаг " + (n+1) + " из " + (p.steps.length+1);
+    $("coachDetail").classList.add("hidden");
     $("coachSplit").innerHTML = "";
     $("coachEq").innerHTML = "";
     $("coachTip").textContent = "";
     $("coachModel").classList.remove("again");
     $("prompt").innerHTML = s ? c.prompt.replace(esc(promptFor(c.task)), "Считаем вместе") : c.prompt;
-    if(!s){
+    if(p.saturn){
+      saturnCoachRender(p,s);
+      if(!s) return;
+    } else if(!s){
       $("coachTitle").textContent = "Выбери знак";
       var color = p.a === p.b ? "same" : "left";
       $("problem").innerHTML = '<span class="coach-' + color + '">' + p.a + '</span> ' + coachBlank +
@@ -4808,19 +4915,21 @@
       coachSay(c.say);
       return;
     }
-    var sides = s.sides.map(function(text,i){
-      if(i !== s.side){
-        var done = p.steps.slice(0,n).some(function(prev){return prev.side === i;});
-        return done ? '<span class="coachDone">' + esc(text) + '</span>' : esc(text);
-      }
-      return esc(text).replace(s.focus, '<span class="coachFocus">' + s.focus + '</span>');
-    });
-    $("problem").innerHTML = sides.join(" " + coachBlank + " ");
-    fitProblem();
-    $("coachTitle").textContent = s.bracket ? "Сначала скобки" :
-      s.part && s.part+1 < s.parts.length ? "Теперь десятки" :
-      s.part ? (s.op === "+" ? "Прибавь остаток" : "Вычти остаток") :
-      (s.side === 0 ? "Считай слева" : "Считай справа");
+    if(!p.saturn){
+      var sides = s.sides.map(function(text,i){
+        if(i !== s.side){
+          var done = p.steps.slice(0,n).some(function(prev){return prev.side === i;});
+          return done ? '<span class="coachDone">' + esc(text) + '</span>' : esc(text);
+        }
+        return esc(text).replace(s.focus, '<span class="coachFocus">' + s.focus + '</span>');
+      });
+      $("problem").innerHTML = sides.join(" " + coachBlank + " ");
+      fitProblem();
+      $("coachTitle").textContent = s.bracket ? "Сначала скобки" :
+        s.part && s.part+1 < s.parts.length ? "Теперь десятки" :
+        s.part ? (s.op === "+" ? "Прибавь остаток" : "Вычти остаток") :
+        (s.side === 0 ? "Считай слева" : "Считай справа");
+    }
     if(s.parts.length > 1){
       $("coachSplit").innerHTML = s.whole + " = " + s.parts.map(function(v,i){
         return i === s.part ? '<b>' + v + '</b>' : i < s.part ? '<span class="coachDone">' + v + '</span>' : v;
@@ -4828,9 +4937,11 @@
     }
     var expr = s.a + " " + s.op + " " + s.b;
     $("coachEq").innerHTML = expr + ' = <b>?</b>';
-    $("coachModel").innerHTML = coachModel(s);
+    var showModel = !p.saturn || p.detail;
+    $("coachModel").innerHTML = showModel ? coachModel(s,p.saturn) : "";
+    var retryTip = showModel ? coachRetryTip(s) : "Попробуй ещё раз или открой подсказку";
     if(!Array.isArray(mem.choices) || mem.choices.length !== 3 || mem.choices.indexOf(s.value) < 0 ||
-        !mem.choices.every(function(v){ return Number.isInteger(v) && v >= 0 && v <= p.limit; })){
+        !mem.choices.every(function(v,i){ return Number.isInteger(v) && v >= 0 && v <= p.limit && mem.choices.indexOf(v) === i; })){
       mem.choices = coachOptions(s,p.limit); mem.misses = [];
     }
     if(!Array.isArray(mem.misses)) mem.misses = [];
@@ -4840,16 +4951,17 @@
       b.setAttribute("aria-label","Ответ " + v);
       b.disabled = mem.misses.indexOf(v) >= 0 && v !== s.value;
       b.addEventListener("click",function(){
-        if(!coachCurrent(c) || !mem.open || c.busy || n !== mem.step || b.disabled || b.parentNode !== opts) return;
+        if(!coachCurrent(c) || !mem.open || c.busy || c.plan !== p || n !== mem.step || b.disabled || b.parentNode !== opts) return;
         mem.used = true;
         if(v !== s.value){
           b.disabled = true; mem.misses.push(v);
           $("coachModel").classList.add("again");
-          $("coachTip").textContent = coachRetryTip(s);
+          $("coachTip").textContent = retryTip;
           if(settings.sound && coachInFront()) speakAll("Попробуем ещё раз?" + (coachSpeech(expr) ? " " + expr : ""));
           saveSession(); coachFocus("coachChoices"); return;
         }
         c.busy = true;
+        $("coachDetail").classList.add("hidden");
         stopAllSpeech(); sfxOk();
         for(var k=0;k<opts.children.length;k++) opts.children[k].disabled = true;
         b.classList.add("hit");
@@ -4864,13 +4976,13 @@
       });
       opts.appendChild(b);
     });
-    if(mem.misses.length) $("coachTip").textContent = coachRetryTip(s);
+    if(mem.misses.length) $("coachTip").textContent = retryTip;
     coachFocus("coachChoices");
     coachSay(coachSpeech(expr) ? expr : "Посчитай и выбери правильный ответ.");
   }
   function coachRetryTip(s){
     var high = Math.max(s.a,s.value);
-    if(high > 30 && s.b % 10 === 0) return "В каждой фишке один десяток";
+    if(high > 30 && s.b % 10 === 0) return high % 10 && coach && coach.plan.saturn ? "Считай десятки. Звёздочки оставь" : "В каждой фишке один десяток";
     if(high > 30) return "Сначала десятки, потом звёзды";
     return s.op === "+" ? "Сосчитай звёзды обоих цветов" : "Считай только целые звёзды";
   }
@@ -5845,8 +5957,8 @@
   function reviewRows(){
     return Object.keys(progress.reviews).map(function(k){
       var a = k.split("|"), lv = +a[0], sub = a[1], r = progress.reviews[k], pause = "";
-      if(lv === 1){
-        var active = mercuryDue(sub);
+      if(lv === 1 || lv===7){
+        var active = lv===7 ? saturnDue(sub) : mercuryDue(sub);
         if(active) r = active;
         else pause = "Выше текущей сложности";
       }
@@ -5868,6 +5980,7 @@
   function updateReview(t, pts, key){
     var date = today(), r = progress.reviews[key];
     if(t.level === 1) return mercuryReview(t,pts,key,date);
+    if(t.level===7 && saturnParse(t))return saturnReview(t,pts,key,date);
     if(pts < 1){
       progress.reviews[key] = {stage:0, due:addDays(date, 1)};
       return;
@@ -5919,6 +6032,10 @@
     var key = level + "|" + sub, r = progress.skills[key];
     if(r && [-1,0,1,2].indexOf(r.tier) >= 0 && r.tier >= lowestSkillTier(sub)) return r.tier;
     if(level === 1) return lowestSkillTier(sub);
+    if(level===7 && progress.tier[7]==null && !progress.stats[key]){
+      var base=progress.skills["7|two"];
+      if(!replayLevel(7) || (sub==="two-br" && base && base.step!=null))return 0;
+    }
     return initialTier(level);
   }
   function fromOldStats(level, sub, s){
@@ -5975,7 +6092,7 @@
     var target = tier;
     // Награда за правильный знак та же. Для перехода на Меркурии нужны
     // два последних самостоятельных решения, включая текущее.
-    var confirmed = t.level !== 1 || (old && old.solo >= 1 && !(t.coach && t.coach.used));
+    var confirmed = (t.level !== 1 && t.level !== 7) || (old && old.solo >= 1 && !(t.coach && t.coach.used));
     if(last === "1111" && confirmed){
       if(!state.promoted[key]) target = Math.min(settings.range === 20 ? 0 : 2, tier + 1);
       if(target > tier) state.promoted[key] = true;
@@ -5983,6 +6100,7 @@
     else if(last.slice(-3).split("0").length >= 3) target = Math.max(lowestSkillTier(t.sub), tier - 1);
     var record = {tier:target, recent:target === tier ? (state.promoted[key] ? last.slice(-3) : last) : ""};
     if(t.level === 1) mercuryLearn(t,pts,old,record);
+    if(t.level === 7) saturnLearn(t,pts,old,record);
     progress.skills[key] = record;
   }
   function makeTask(level, want){
@@ -6005,7 +6123,9 @@
   }
   function adaptPendingTask(t){
     if(!t || t.quiz || TESTER) return t;
-    if(t.level === 1 && t.presented) return t;
+    if(t.level===7)return saturnPending(t);
+    if(t.replay && t.level===1)return mercuryReplayPending(t);
+    if(t.replay || (t.level === 1 && t.presented)) return t;
     if(t.level === 1 && settings.adapt && t.adaptive && !t.again && !t.retry &&
        state.level === 1 && state.queue[state.index] === t){
       return mercuryNext(state.queue,state.index,false);
@@ -6358,6 +6478,410 @@
       return true;
     }
     return false;
+  }
+  /* Сатурн. Оба действия берутся из самого задания, в том числе из сохранений 5.13.6. */
+  function saturnParse(t){
+    if(!t || t.level !== 7 || (t.sub !== "two" && t.sub !== "two-br")) return null;
+    var m = /^(\d+)\s*([+−])\s*(\(?)(\d+)\s*([+−])\s*(\d+)(\)?)$/.exec(String(t.text).replace(/-/g,M));
+    if(!m || !!m[3] !== !!m[7] || !!m[3] !== (t.sub === "two-br")) return null;
+    var p = saturnParts(+m[1],m[2],+m[4],m[5],+m[6],!!m[3]);
+    return p.res === t.res && [p.x,p.y,p.z,p.mid,p.res].every(function(n){return n>=0 && n<=100;}) ? p : null;
+  }
+  function saturnParts(x,u,y,v,z,br){
+    var a = br ? y : x, op = br ? v : u, b = br ? z : y, mid = opApply(a,op,b);
+    var c = br ? x : mid, sign = br ? u : v, d = br ? mid : z;
+    function cross(f,s,g){ return s === "+" ? f%10 + g%10 > 10 : f%10 < g%10; }
+    return {x:x,y:y,z:z,op1:u,op2:v,br:br,mid:mid,res:opApply(c,sign,d),
+      mask:(cross(a,op,b)?1:0) + (cross(c,sign,d)?2:0)};
+  }
+  function saturnTask(x,u,y,v,z,br,tier){
+    var p = saturnParts(x,u,y,v,z,br), inner = y+" "+v+" "+z;
+    var a = br ? y : x, op = br ? v : u, b = br ? z : y;
+    var c = br ? x : p.mid, sign = br ? u : v, d = br ? p.mid : z;
+    return {level:7, sub:br?"two-br":"two", skillTier:tier, adaptive:!!settings.adapt,
+      text:x+" "+u+" "+(br?"("+inner+")":inner), res:p.res,
+      hint:br?"Начни со скобок. Подставь ответ вместо скобок.":"Начни слева. Используй первый ответ во втором действии.",
+      solution:(br?"В скобках ":"")+a+" "+op+" "+b+" = "+p.mid+", потом "+c+" "+sign+" "+d+" = "+p.res+".",
+      explain:{chain:[jumpsExplain(a,op,b),jumpsExplain(c,sign,d)]}};
+  }
+  function saturnOptions(t){
+    var p = saturnParse(t), cap = tierLimit(t.skillTier == null ? tierOf(7) : t.skillTier,7);
+    if(t.saturnCap)cap=t.saturnCap;
+    cap=Math.max(cap,p?p.x:0,p?p.y:0,p?p.z:0,p?p.mid:0,t.res);
+    var low = Math.max(0,3-(cap-t.res)), below = low+rnd(Math.min(3,t.res)-low+1), values=[];
+    function add(n){
+      if(n<0 || n>cap || n===t.res || values.indexOf(n)>=0) return;
+      var count = values.filter(function(x){return x<t.res;}).length;
+      if(n<t.res ? count<below : values.length-count<3-below) values.push(n);
+    }
+    if(p && p.br && rnd(2)) add(opApply(opApply(p.x,p.op1,p.y),p.op2,p.z));
+    if(p && !values.length && rnd(3)===0) add(p.mid);
+    shuffle([1,-1,2,-2,3,-3,4,-4,5,-5,10,-10]).forEach(function(d){add(t.res+d);});
+    return shuffle(values.concat([t.res]));
+  }
+
+  // Формат приёма: два знака в записи и битовая маска переходов в порядке вычисления.
+  // Скобки задаёт навык. Для повтора с другими числами помним только последний пример.
+  function saturnKind(p){return p.op1+p.op2+p.mask;}
+  function saturnStep(sub){
+    var r = progress.skills["7|"+sub], tier = skillTier(7,sub);
+    if(tier>0) return tier===1 && r && r.step===4 ? 4 : tier+4;
+    if(r && Number.isInteger(r.step)) return Math.max(0,Math.min(4,r.step));
+    var stat = progress.stats["7|"+sub];
+    return stat && stat.n ? Math.min(4,stat.first || 0) : 0;
+  }
+  function saturnLearn(t,pts,old,out){
+    var solo = pts===1 && !(t.coach && t.coach.used), step = saturnStep(t.sub);
+    out.step = out.tier>0 ? Math.min(out.tier+4,step+(solo ? 1:0)) : Math.min(4,step+(solo ? 1:0));
+    out.solo = solo && out.tier===t.skillTier ? (old && old.solo>=1 ? 2 : 1) : 0;
+    out.mastered = !!(old && old.mastered) || (step>=3 && solo && old && old.solo>=1 && /111$/.test(old.recent)) || false;
+  }
+  function saturnUnlocked(){
+    var r = progress.skills["7|two"], b = progress.skills["7|two-br"];
+    return !settings.adapt || (replayLevel(7) && (!r || r.step==null)) || !!(r && (r.mastered || r.tier>0)) ||
+      !!b || !!progress.stats["7|two-br"] || learnedTier(7,"two")>0;
+  }
+  function saturnRepeatable(r){
+    return r && (!r.kind || (/^[+−]{2}[0-3]$/.test(r.kind) && [20,50,100].indexOf(r.cap)>=0 && r.cap<=settings.range));
+  }
+  function saturnDue(sub){
+    var r=progress.reviews["7|"+sub];
+    return r && [r].concat(Array.isArray(r.more)?r.more:[]).find(saturnRepeatable);
+  }
+  function saturnReview(t,pts,key,date){
+    var p=saturnParse(t), r=progress.reviews[key];
+    if(!p) return;
+    var kind=saturnKind(p), list=r?[r].concat(Array.isArray(r.more)?r.more:[]):[];
+    list=list.filter(function(v){return v && isFinite(dayNumber(v.due)) && [0,1,2].indexOf(v.stage)>=0;})
+      .map(function(v){return {stage:v.stage,due:v.due,kind:v.kind,cap:v.cap,prev:v.prev};});
+    if(pts<1){
+      list=list.filter(function(v){return v.kind && v.kind!==kind;});
+      var max=Math.max(p.x,p.y,p.z,p.mid,p.res);
+      list.unshift({kind:kind,cap:max<=20?20:max<=50?50:100,prev:t.text,stage:0,due:addDays(date,1)});
+    }else{
+      if(!t.review || t.review>date) return;
+      var i=list.findIndex(function(v){return v.due===t.review && v.kind===t.reviewKind && (!v.kind||v.kind===kind);});
+      if(i<0) return;
+      var item=list.splice(i,1)[0], guided=t.coach && t.coach.used;
+      if(guided || item.stage<2){
+        if(!guided) item.stage++;
+        item.due=addDays(date,guided?1:item.stage===1?2:4);
+        item.prev=t.text;
+        list.push(item);
+      }
+    }
+    list.sort(function(a,b){return a.due<b.due?-1:a.due>b.due?1:0;});
+    if(!list.length){delete progress.reviews[key];return;}
+    var first=list.shift();
+    if(list.length)first.more=list;
+    progress.reviews[key]=first;
+  }
+  function saturnRecipe(step,br){
+    if(br){
+      if(step===0)return M+"+0";
+      if(step===1)return "+"+M+"0";
+      if(step===2)return M+M+"0";
+      return pick([M+"+2","+"+M+"1",M+M+"1",M+"+1",M+M+"2"]);
+    }
+    if(step===0)return "++0";
+    if(step===1)return M+M+"0";
+    if(step===2)return M+"+1";
+    if(step===3)return "+"+M+"1";
+    if(step===4)return pick([M+"+3","+"+M+"3"]);
+    return pick([M+"+3","+"+M+"3",M+"+1","+"+M+"2",M+M+"2","++1"]);
+  }
+
+  // Конструируем от первого действия. При жёстком диапазоне не переходим на другой приём.
+  function saturnNew(sub,step,recipe,hard){
+    var br=sub==="two-br", tier=skillTier(7,sub), kind=recipe?recipe.kind:saturnRecipe(step,br);
+    var cap=recipe && recipe.cap || (step<5?20:step===5?50:100);
+    var u=kind[0],v=kind[1],mask=+kind[2], best,score=-1;
+    var limit=!recipe && !br && step===0?10:cap;
+    function inspect(x,y,z,relax){
+      var p=saturnParts(x,u,y,v,z,br);
+      if(p.mid<=0 || p.mid>limit || p.res<0 || p.res>limit || p.mask!==mask) return;
+      if(!relax && (p.mid===p.res || p.res===x || y===z || (br && p.mid===1)))return;
+      if(!recipe && step===1 && !br && x<=10)return;
+      if(hard && (mask===0 || y===1 || z===1 || p.res===x || p.mid===p.res))return;
+      var t=saturnTask(x,u,y,v,z,br,tier);
+      if(recipe && recipe.prev===t.text)return;
+      var k=seenKey(t),quality=(!state.local[k]?4:0)+(!progress.seen[k]?1:0)+(Math.max(x,y,z,p.res,p.mid)>limit/2?2:0);
+      if(quality>score){best=t;score=quality;}
+    }
+    for(var i=0;i<240 && score<7;i++){
+      var min=limit===10?1:2;
+      inspect(min+rnd(limit-min+1),min+rnd(limit-min+1),min+rnd(limit-min+1),false);
+    }
+    // Для редких сочетаний переходов и прежних сохранений. Достаточно трёх десятков.
+    if(!best || score<4){
+      var m=Math.min(limit,30);
+      for(var a=1;a<=m && score<4;a++)for(var b=1;b<=m && score<4;b++)
+        for(var c=1;c<=m && score<4;c++)inspect(a,b,c,true);
+    }
+    if(!best)return null;
+    best.saturnStep=step;best.saturnCap=cap;
+    if(hard)best.challenge=true;
+    return mercuryRemember(best);
+  }
+  function saturnRepeat(sub,due){
+    var r=saturnDue(sub);
+    if(!r || !r.kind)return freshTask(7,sub);
+    var t=saturnNew(sub,saturnStep(sub),r,false);
+    if(!t)return null;
+    if(due)t.reviewKind=r.kind;
+    return t;
+  }
+
+  function saturnPair(q,i){
+    var small=Math.min(skillTier(7,"two"),skillTier(7,"two-br")), cap=tierLimit(small,7);
+    var a,b;
+    for(var n=0;n<40;n++){
+      var y=6+rnd(4), x=12+rnd(y-2), z=11+rnd(x-11)-y;
+      if(z===y)z--;
+      if(cap>20){var shift=1+rnd(cap/10-2);x+=10*shift;y+=10*rnd(shift+1);}
+      if(x===2*(y+z))x-=10;
+      a=saturnTask(x,M,y,"+",z,false,skillTier(7,"two"));
+      b=saturnTask(x,M,y,"+",z,true,skillTier(7,"two-br"));
+      if(!state.local[seenKey(a)] && !state.local[seenKey(b)] && (n>24 || (!progress.seen[seenKey(a)]&&!progress.seen[seenKey(b)])))break;
+    }
+    a.saturnPair=1;b.saturnPair=2;
+    if(q[i].replay){a.replay=b.replay=true;a.challenge=b.challenge=true;}
+    q[i]=mercuryRemember(a);q[i+1]=mercuryRemember(b);
+    return q[i];
+  }
+  function saturnNext(q,i,planned,hard){
+    var known=knownSubsLeft(7), ready=saturnUnlocked(), prev=q[i-1];
+    var hasBr=known.indexOf("two-br")>=0, onlyBr=known.indexOf("two")<0;
+    var earlier=q.slice(0,i), count=earlier.filter(function(t){return t.level===7 && !t.again && !t.retry;}).length;
+    var brackets=earlier.filter(function(t){return t.level===7 && t.sub==="two-br";}).length;
+    var br=onlyBr || (hasBr && ready && count>=1 && (!prev || prev.sub!=="two-br") && (brackets===0 || i%3===1));
+    if(!onlyBr && !hard && !replayLevel(7) && saturnStep("two")===4 && !earlier.some(function(t){return t.saturnStep===4;}))br=false;
+    var sub=br?"two-br":"two", step=saturnStep(sub);
+    if(planned && !ready && !onlyBr)step=Math.min(4,step+count);
+    if(hard)step=Math.max(step,br?3:4);
+    if(!hard && replayLevel(7))step=br?1:2;
+    var old=q[i];
+    if(old && old.sub===sub && old.saturnStep===step && old.skillTier===skillTier(7,sub) && !!old.challenge===!!hard)return old;
+    return saturnNew(sub,step,null,hard);
+  }
+  function saturnPending(t){
+    if(t.saturnPair || t.again || t.retry || t.presented || state.level!==7)return t;
+    var q=state.queue, i=state.index, next=q[i+1], known=knownSubsLeft(7);
+    if(t.saturnStep==null)return t;
+    if(i>=2 && next && next.level===7 && !next.again && !next.retry && !next.presented &&
+       known.length===2 && saturnUnlocked() && (replayLevel(7) || saturnStep("two-br")>=1) &&
+       !q.some(function(a){return !!a.saturnPair;}))return saturnPair(q,i);
+    var nt=saturnNext(q,i,false,!!t.challenge);
+    if(t.replay)nt.replay=true;
+    if(t.challenge)nt.challenge=true;
+    return nt;
+  }
+  function saturnFeedback(t){
+    if(t.saturnPair!==2)return t.solution;
+    var prev=state.queue[state.index-1], p=saturnParse(t);
+    if(!prev || prev.saturnPair!==1 || !p || prev.text!==t.text.replace(/[()]/g,""))return t.solution;
+    return t.solution+" Без скобок прибавляли "+p.z+", а здесь вычитаем всю сумму.";
+  }
+  /* Повторный маршрут. Подбираем числа до отрисовки, не отсеиваем сотни готовых карточек.
+     Формат заданий, разбор, озвучка и варианты ответов остаются штатными. */
+  function challengePair(max, add, column){
+    // Три связанных числа. Для обратного действия переставляем целое и первую часть.
+    var x = 3 + rnd(7), y = Math.max(3, 11 - x);
+    y += rnd(10 - y);
+    var tens = max / 10 - 2, a = 0, b = 0;
+    if(column && max === 20 && add && rnd(3) === 0){
+      // Чередуем дополнение до 20 с переходом через 10, иначе ответ всегда один.
+      x = 3 + rnd(5); y = 10 - x; a = 1;
+    } else if(tens >= 2){
+      b = 1 + rnd(tens - 1);
+      a = 1 + rnd(tens - b);
+    } else if(tens === 1){
+      a = 1;
+    }
+    x += 10 * a; y += 10 * b;
+    return {a:add ? x : x+y, b:y};
+  }
+  function challengeFind(max){
+    // Выбор очередного слагаемого или вычитаемого с переходом через десяток.
+    // После ошибки продолжаем от показанного числа, чтобы ошибка была ровно одна.
+    var x = 4 + rnd(max-8), wrong = rnd(3), shown = [], truth, jumps;
+    if(x % 10 < 2 || x % 10 > 8) x = 10 * Math.floor(x/10) + 6;
+    for(var i=0; i<3; i++){
+      var options = [];
+      for(var next=3; next<=max-2; next++){
+        var d = Math.abs(next-x);
+        if(d < 3 || next % 10 < 2 || next % 10 > 8) continue;
+        if(next < 5 || next > max-6) continue;
+        if(Math.floor(x/10) === Math.floor(next/10)) continue;
+        if((next>x ? next%10 >= x%10 : next%10 <= x%10)) continue;
+        options.push(next);
+      }
+      var right = pick(options), op = right>x ? "+" : M, amount = Math.abs(right-x);
+      var left = x + " " + op + " " + amount + " = ";
+      if(i === wrong){
+        truth = left + right;
+        jumps = jumpsExplain(x,op,amount);
+        // Для следующей строчки оставляем обе возможности перехода.
+        x = right + (right < 10 || (right <= max-10 && right%10 <= 5) ? 1 : -1);
+      } else x = right;
+      shown.push(left + x);
+    }
+    return {sub:"find",mode:"find",text:"",shown:shown,wrongIndex:wrong,truth:truth,
+            hint:"Посчитай каждую строчку сама и сравни с тем, что написано.",
+            solution:"Ошибка в строчке " + (wrong+1) + ". Правильно: " + truth + ".",explain:{jumps:jumps}};
+  }
+  function challengeTask(level, want, tier){
+    var max = Math.min(settings.range === 20 ? 20 : 100, tierLimit(tier,level)), t, c = {};
+    if(level === 2){
+      if(want === "clock") c.minutes = pick([10,20,25,35,40,50,55]);
+      if(want === "length"){
+        c.dm = max === 20 ? 1 : 2 + rnd(max/10 - 2);
+        c.cm = 3 + rnd(7);
+      }
+      if(want === "coins"){
+        c.coins = pick(max === 20 ?
+          [[5,5,2,1,1],[5,5,2,2,1],[5,5,2,2,2,1],[10,5,2,1,1],[10,2,2,2,1,1],[5,5,5,2,2,1],[5,2,2,2,1]] :
+          [[10,10,5,2,1],[10,10,5,5,2,1],[10,10,10,5,2,2],[10,5,5,2,2,2],[10,10,5,5,5,1],[10,10,10,10,5,2]]);
+      }
+      t = makeMeasure(max,tier,want,c);
+    } else if(level === 3){
+      if(want === "perim"){
+        if(rnd(2)){
+          c.tri = pick(max === 20 ? [[3,5,7],[4,5,6],[4,6,7],[5,6,7],[5,6,8],[4,7,8]] :
+            [[5,7,8],[6,7,8],[4,6,7],[5,6,8],[6,5,7],[4,7,8]]);
+        } else {
+          var sides = pick(max === 20 ? [[3,5],[3,6],[4,5],[3,7],[4,6]] :
+            [[4,7],[5,6],[5,7],[6,7],[7,8],[9,4],[9,5],[9,6],[9,7]]);
+          c.a = sides[0]; c.b = sides[1];
+        }
+      }
+      if(want === "ruler"){ c.start = 2+rnd(4); c.len = 4+rnd(9-c.start); }
+      t = makeGeometry(max,tier,want,c);
+    } else if(level === 4){
+      t = makeMissing(max,tier,want,challengePair(max,want === "missing-add",false));
+    } else if(level === 5){
+      t = makeColumn(max,tier,want,challengePair(max,want === "col-add",true));
+    } else if(level === 6){
+      t = challengeFind(max);
+    } else if(level === 8){
+      t = makeStory(max,tier,want,true);
+    } else if(level === 9){
+      t = makePattern(max,true);
+    } else if(level === 10){
+      var pairs = [], stop = tier >= 2 && (want === "mul-table" || want === "div") ? 9 : 5;
+      for(var k=3; k<=5; k++) for(var n=3; n<=stop; n++){
+        if(k*n >= 12 && k*n <= max) pairs.push([k,n]);
+      }
+      t = makeMult(max,tier,want,pick(pairs));
+    }
+    t.level = level;
+    return t;
+  }
+  /* Повторный маршрут определяется в начале новой серии. Старые очереди не переоцениваются. */
+  function replayLevel(level){
+    return !TESTER && level>=1 && level<=10 && progress.best[level]>=PASS;
+  }
+  function replayMercury(q,i,want,source){
+    var known=knownSubsLeft(1), previous=q[i-1], types=["carry","borrow","pairOne","pairBoth","brCross","brPair","brTens","roundPair"];
+    var kind=source && mercuryKind(source);
+    if(kind && types.indexOf(kind)<0){
+      // Ошибка разминки остаётся в календаре. В текущей серии закрепляем тот же знак с переходом.
+      kind=source.sub==="cmp-br"?"brCross":/^(sub|fromTen)/.test(kind)?"borrow":"carry";
+    }
+    var fixed=q.filter(function(t,j){return j<i || t.again || t.retry;});
+    var doubles=fixed.filter(function(t){return mercuryDouble(t.mercuryKind);}).length;
+    var brackets=fixed.filter(function(t){return t.sub==="cmp-br";}).length;
+    var next=q[i+1], allowBr=known.indexOf("cmp-br")>=0 && (mercuryStep("cmp")>=15 || mercuryStep("cmp-br")>0 || !settings.adapt);
+    if(want==="cmp-br" && (brackets>=2 || (previous && previous.sub==="cmp-br") || (next && next.sub==="cmp-br")))return null;
+    var br=want ? want==="cmp-br" : known.indexOf("cmp")<0 || (allowBr &&
+      brackets<2 && (!previous || previous.sub!=="cmp-br") && (brackets===0 ? i>=2 : i>=5));
+    var sub=br?"cmp-br":"cmp";
+    var feasible=types.filter(function(k){
+      if(!mercuryAllowed(k,sub))return false;
+      if(mercuryDouble(k) && (doubles>=2 || (previous && mercuryDouble(previous.mercuryKind))))return false;
+      if(!br && mercuryDouble(k) && i===4 && brackets<2 && allowBr && mercuryStep("cmp-br")>=3)return false;
+      return true;
+    });
+    if(kind && feasible.indexOf(kind)<0)return null;
+    if(!kind && settings.adapt){
+      var target=mercuryPath(sub)[mercuryStep(sub)];
+      if(feasible.indexOf(target)>=0)kind=target;
+    }
+    if(!kind){
+      var fresh=feasible.filter(function(k){return !previous || k!==previous.mercuryKind;});
+      kind=pick(fresh.length?fresh:feasible);
+    }
+    return mercuryRemember(mercuryNew(kind,source && source.res));
+  }
+  function replayTask(level,q,i,want,source){
+    var t;
+    if(level===1)t=replayMercury(q,i,want,source);
+    else if(level===7)t=saturnNext(q,i,true,true);
+    else{
+      var known=knownSubsLeft(level), prev=q[i-1], pickFrom=known.filter(function(s){return !prev || prev.sub!==s;});
+      var sub=want || pick(pickFrom.length?pickFrom:known), tier=skillTier(level,sub),score=-1;
+      var sourceKey=source && seenKey(source),seen={};
+      for(var n=0;n<36;n++){
+        var c=challengeTask(level,sub,tier);
+        c.level=level;c.skillTier=tier;c.adaptive=!!settings.adapt;
+        if(c.html && seen[c.text])continue;
+        if(c.html)seen[c.text]=true;
+        var k=seenKey(c), quality=(state.local[k]?0:2)+(progress.seen[k]?0:1);
+        if(sourceKey===k)continue;
+        if(quality>score){t=c;score=quality;}
+        if(score===3 || (score>=2 && n>=6))break;
+      }
+      if(t)t=mercuryRemember(t);
+    }
+    if(t){t.challenge=true;t.replay=true;}
+    return t;
+  }
+  function replacementTask(q,i,level){
+    var old=q[i], nt;
+    if(old.challenge)return replayTask(level,q,i);
+    nt=level===7 && !TESTER ? saturnNext(q,i,false,false) : freshTask(level,null);
+    if(old.replay)nt.replay=true;
+    return nt;
+  }
+  function plannedRetry(t,slots){
+    var q=state.queue, p=saturnParse(t);
+    for(var a=0;a<slots.length;a++){
+      var j=slots[a], slot=q[j], nt;
+      if(slot.again || slot.retry || slot.saturnPair)continue;
+      if(p){
+        // Переносим лёгкий повтор на начало следующей серии, если он нарушил бы порог разминки.
+        if(slot.challenge && !p.mask)continue;
+        var top=Math.max(p.x,p.y,p.z,p.mid,p.res);
+        nt=saturnNew(t.sub,saturnStep(t.sub),{kind:saturnKind(p),prev:t.text,cap:top<=20?20:top<=50?50:100},!!slot.challenge);
+      }else if(slot.challenge)nt=replayTask(t.level,q,j,t.sub,t);
+      if(!nt || q.some(function(item){return seenKey(item)===seenKey(nt);}))continue;
+      nt.retry=true;
+      if(slot.replay)nt.replay=true;
+      if(slot.challenge)nt.challenge=true;
+      q[j]=nt;return true;
+    }
+  }
+  function replacementTaskForSlot(level,q,i,replay){
+    if(replay && i>=2)return replayTask(level,q,i);
+    if(level===7 && !TESTER)return saturnNext(q,i,true,false);
+    if(level===1 && settings.adapt && !TESTER)return mercuryNext(q,i,true);
+    return freshTask(level,null);
+  }
+  function mercuryReplayPending(t){
+    if(t.presented || t.again || t.retry || !settings.adapt || state.level!==1)return t;
+    var q=state.queue,i=state.index,cmp=mercuryStep("cmp"),br=mercuryStep("cmp-br");
+    var known=knownSubsLeft(1),route=known.indexOf("cmp")>=0 ? MERCURY_PATH[cmp] : null;
+    // Место разминки оставляем и для ещё не встречавшихся приёмов.
+    if(!t.challenge){
+      if(i===1 && cmp>=15 && known.indexOf("cmp-br")>=0 && (!q[0] || q[0].sub!=="cmp-br") && br<2)
+        route=MERCURY_BR[br];
+      var sub=MERCURY_BR.indexOf(route)>=0?"cmp-br":"cmp";
+      if(!route || known.indexOf(sub)<0 || !mercuryAllowed(route,sub) || (mercuryDouble(route) && i && mercuryDouble(q[0].mercuryKind)))return t;
+      var next=mercuryRemember(mercuryNew(route));
+      next.replay=true;
+      return next;
+    }
+    return replayTask(1,q,i);
   }
   /* =================== Ангар: цвета ракеты и скафандра за звёзды =================== */
   /* Перекраска картинок: слой по маске + матрица цвета (яркость × цвет). k — нормировка яркости слоя. */
@@ -8126,6 +8650,7 @@
   initTransfer();
   $("coachOpen").addEventListener("click", coachBegin);
   $("coachClose").addEventListener("click", coachClose);
+  $("coachDetail").addEventListener("click", coachDetail);
   $("startBtn").addEventListener("click", function(){
     audio();
     startJourney(doneCount() >= LEVELS.length ? 1 : progress.reached, { fromEarth:true });
